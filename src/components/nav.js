@@ -69,7 +69,7 @@ const Nav = () => {
           fields: { collection: { eq: "projects" } }
           frontmatter: { draft: { ne: true } }
         }
-        sort: { frontmatter: { date: ASC } }
+        sort: { frontmatter: { date: DESC } }
       ) {
         nodes {
           fields { path }
