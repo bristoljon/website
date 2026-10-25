@@ -41,7 +41,7 @@ What came back is a proper bit of kit. Claude wrote the physics engine from scra
 -   **Magnet** gathers it up towards your finger.
 -   **Add** squeezes out more slime and **Slurp** sucks it back up.
 
-The top bar has mute, shake, install and refill. The sliders button opens the mixing menu, where you can pick a recipe (Classic, Jelly, Butter, Stringy, Putty or Water) or fiddle with firmness, gooeyness, springiness and how far it stretches before it snaps. There are eight colours, including Galaxy, Rainbow and Unicorn, plus gold, holographic or snow glitter, gravity, and how sticky the tray is.
+The top bar has mute, shake, install and refill. The sliders button opens the mixing menu, where you can pick a recipe (Classic, Jelly, Butter, Stringy, Putty or Water) or fiddle with firmness, gooeyness, springiness and how far it stretches before it snaps. There are eight colours, including Galaxy, Rainbow and Unicorn, plus gold, holographic or snow glitter, gravity, and how sticky the tray is. Made a good one? Tap **+ Save**, give it a name, and it joins the recipes with every setting kept, colour and glitter included.
 
 **Install it.** Tap Install and it goes on the home screen as an app, opens full screen with no browser bars in the way, and works without Wi-Fi once it's been opened. Android, Chrome and Edge show their own install prompt. On an iPad or iPhone the button shows the two taps for Add to Home Screen, since Safari doesn't let a page install itself.
 

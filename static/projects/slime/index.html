@@ -26,6 +26,7 @@
   --line: #e4e0f2;
   --chip: #efecf9;
   --slime: #ff6fae;
+  --danger: #b3261e;
   --font-display: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
   --font-ui: "Rubik", system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light;
@@ -81,6 +82,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outli
 @media (max-width: 420px) { .pill { width: 36px; padding: 0; justify-content: center; } .pill span { display: none; } .brand h1 { font-size: 20px; } .round { width: 36px; height: 36px; } .round svg { width: 20px; height: 20px; } .actions { gap: 4px; } .top { gap: 8px; } .tool { width: 52px; height: 52px; font-size: 10px; } .dock { gap: 2px; padding: 5px; } }
 
 .hint {
+  z-index: 3;
   position: absolute; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 72px); transform: translateX(-50%);
   background: rgba(42,33,64,.82); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 13px;
   width: max-content; max-width: calc(100vw - 32px); text-align: center; pointer-events: none; transition: opacity .5s;
@@ -107,6 +109,21 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outli
   padding: 7px 12px; border-radius: 999px; background: var(--chip); font-size: 13px; font-weight: 500;
 }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+.chip.add { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); color: var(--ink); }
+.chip .dot { display: inline-block; width: 13px; height: 13px; border-radius: 50%; margin-right: 6px; vertical-align: -2px; box-shadow: inset -2px -2px 3px rgba(0,0,0,.2), inset 1px 1px 2px rgba(255,255,255,.5); }
+.saved { display: inline-flex; align-items: stretch; }
+.saved .chip { border-radius: 999px 0 0 999px; padding-right: 6px; }
+.saved .x { min-width: 32px; padding: 0 10px 0 6px; border-radius: 0 999px 999px 0; background: var(--chip); color: var(--muted); font-size: 16px; line-height: 1; }
+.saved .x:hover { color: var(--ink); }
+.saved:has(.chip[aria-pressed="true"]) .x { background: var(--ink); color: var(--panel); }
+.confirm { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; padding: 2px 0; }
+.chip.danger { background: var(--danger); color: #fff; }
+.saveform { display: grid; gap: 6px; }
+.saveform label { font-size: 13px; }
+.saverow { display: flex; gap: 6px; }
+.saverow input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--panel); color: var(--ink); -webkit-user-select: text; user-select: text; }
+.saverow input:focus { outline: none; border-color: var(--ink); }
+.saveform small { color: var(--muted); font-size: 11px; line-height: 1.3; }
 .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .sw { display: grid; justify-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
 .sw i {
@@ -132,7 +149,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .pill { width: auto; padding: 0 16px 0 12px; border-radius: 999px; display: flex; gap: 6px; font-weight: 600; font-size: 14px; }
 .sheet {
-  position: absolute; inset: 0; display: grid; place-items: center; background: rgba(42,33,64,.45);
+  z-index: 4; position: absolute; inset: 0; display: grid; place-items: center; background: rgba(42,33,64,.45);
   padding-block: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-bottom, 0px));
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
 }
@@ -1083,6 +1100,20 @@ function setMode(m) {
 }
 
 const scroll = $('scroll'), sliderEls = {};
+function swatchBg(c) {
+  return c.kind ? (c.kind === 'rainbow' ? `conic-gradient(${c.cols.join(',')},${c.cols[0]})` : `radial-gradient(circle at 30% 30%, ${c.cols[2]}, ${c.cols[1]} 45%, ${c.cols[0]} 70%, ${c.cols[3]})`) : c.cols[0];
+}
+function setColour(id) {
+  st.colour = id;
+  document.querySelectorAll('#swatches .sw').forEach(x => x.setAttribute('aria-pressed', x.dataset.c === id));
+  recolour();
+}
+function setGlitter(k) {
+  st.glitter = k;
+  document.querySelectorAll('#glitter .chip').forEach(x => x.setAttribute('aria-pressed', x.dataset.g === k));
+}
+// any change outside the six recipe sliders means a saved slime no longer matches
+function settingsTouched() { if (st.preset && st.preset.startsWith('saved:')) markPreset(null); }
 function paintRange(inp) { const p = (inp.value - inp.min) / (inp.max - inp.min) * 100; inp.style.setProperty('--p', p + '%'); }
 SECTIONS.forEach(sec => {
   const el = document.createElement('section'); el.className = 'sec';
@@ -1095,26 +1126,37 @@ SECTIONS.forEach(sec => {
       b.addEventListener('click', () => applyPreset(name));
       ch.appendChild(b);
     });
+    const add = document.createElement('button'); add.className = 'chip add'; add.id = 'bSave';
+    add.textContent = '+ Save'; add.title = 'Save all the current settings under a name';
+    add.addEventListener('click', () => openSave());
+    ch.appendChild(add);
     el.appendChild(ch);
+    const f = document.createElement('form'); f.className = 'saveform'; f.id = 'saveForm'; f.hidden = true;
+    f.innerHTML = `<label for="saveName">Name your slime</label>
+      <div class="saverow"><input id="saveName" type="text" maxlength="24" autocomplete="off" enterkeyhint="done" placeholder="Sparkle goo"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="saveCancel">Cancel</button></div>
+      <small>Saves every setting in this menu: recipe, colour, glitter, tray, fingers, sound and amount. Use the same name to update one.</small>`;
+    f.addEventListener('submit', e => { e.preventDefault(); saveCurrent(); });
+    f.querySelector('#saveCancel').addEventListener('click', () => { f.hidden = true; });
+    el.appendChild(f);
   }
   if (sec.colours) {
     const sw = document.createElement('div'); sw.className = 'swatches'; sw.id = 'swatches';
     COLOURS.forEach(c => {
       const b = document.createElement('button'); b.className = 'sw'; b.dataset.c = c.id;
       b.setAttribute('aria-pressed', c.id === st.colour);
-      const bg = c.kind ? (c.kind === 'rainbow' ? `conic-gradient(${c.cols.join(',')},${c.cols[0]})` : `radial-gradient(circle at 30% 30%, ${c.cols[2]}, ${c.cols[1]} 45%, ${c.cols[0]} 70%, ${c.cols[3]})`) : c.cols[0];
+      const bg = swatchBg(c);
       b.innerHTML = `<i style="background:${bg}"></i>${c.name}`;
-      b.addEventListener('click', () => { st.colour = c.id; sw.querySelectorAll('.sw').forEach(x => x.setAttribute('aria-pressed', x.dataset.c === c.id)); recolour(); });
+      b.addEventListener('click', () => { setColour(c.id); settingsTouched(); });
       sw.appendChild(b);
     });
     el.appendChild(sw);
     const gl2 = document.createElement('div'); gl2.className = 'row';
     gl2.innerHTML = '<div class="lab"><span>Glitter</span></div>';
-    const ch = document.createElement('div'); ch.className = 'chips';
+    const ch = document.createElement('div'); ch.className = 'chips'; ch.id = 'glitter';
     Object.keys(GLIT_KIND).forEach(k => {
       const b = document.createElement('button'); b.className = 'chip'; b.textContent = k; b.dataset.g = k;
       b.setAttribute('aria-pressed', k === st.glitter);
-      b.addEventListener('click', () => { st.glitter = k; ch.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x.dataset.g === k)); });
+      b.addEventListener('click', () => { setGlitter(k); settingsTouched(); });
       ch.appendChild(b);
     });
     gl2.appendChild(ch); el.appendChild(gl2);
@@ -1130,7 +1172,7 @@ SECTIONS.forEach(sec => {
     inp.addEventListener('input', () => {
       U[d.id] = +inp.value; sync();
       if (d.id === 'vol') Sound.setVolume(U.vol);
-      if (['firm', 'pack', 'goo', 'spring', 'mould', 'stretch'].includes(d.id)) markPreset(null);
+      if (['firm', 'pack', 'goo', 'spring', 'mould', 'stretch'].includes(d.id)) markPreset(null); else settingsTouched();
     });
     sliderEls[d.id] = { inp, sync };
     sync();
@@ -1151,6 +1193,79 @@ function applyPreset(name) {
   Object.entries(pr).forEach(([k, v]) => { U[k] = v; sliderEls[k].inp.value = v; sliderEls[k].sync(); });
   S.sj.fill(-1);
   markPreset(name);
+}
+
+// ---- saved slimes (kept in this browser)
+const STORE = 'slimeTray.savedSlimes.v1';
+let savedSlimes = [], confirmName = null;
+try { const v = JSON.parse(localStorage.getItem(STORE) || '[]'); if (Array.isArray(v)) savedSlimes = v.filter(r => r && typeof r.name === 'string' && r.U); } catch (_) {}
+function persistSaved() { try { localStorage.setItem(STORE, JSON.stringify(savedSlimes)); return true; } catch (_) { return false; } }
+const savedKey = name => 'saved:' + name;
+
+function renderSaved() {
+  const box = $('presets'), add = $('bSave');
+  box.querySelectorAll('.saved, .confirm').forEach(n => n.remove());
+  savedSlimes.forEach(r => {
+    if (r.name === confirmName) {
+      const c = document.createElement('span'); c.className = 'confirm';
+      const q = document.createElement('span'); q.textContent = `Delete “${r.name}”?`;
+      const yes = document.createElement('button'); yes.className = 'chip danger'; yes.textContent = 'Delete';
+      const no = document.createElement('button'); no.className = 'chip'; no.textContent = 'Keep';
+      yes.addEventListener('click', () => {
+        savedSlimes = savedSlimes.filter(x => x !== r); persistSaved();
+        if (st.preset === savedKey(r.name)) st.preset = null;
+        confirmName = null; renderSaved(); add.focus();
+      });
+      no.addEventListener('click', () => { confirmName = null; renderSaved(); });
+      c.append(q, yes, no); box.insertBefore(c, add);
+      setTimeout(() => no.focus(), 0);
+      return;
+    }
+    const w = document.createElement('span'); w.className = 'saved';
+    const b = document.createElement('button'); b.className = 'chip'; b.dataset.p = savedKey(r.name);
+    const col = COLOURS.find(c => c.id === r.colour) || COLOURS[0];
+    const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = swatchBg(col);
+    b.append(dot, document.createTextNode(r.name));
+    b.setAttribute('aria-pressed', st.preset === savedKey(r.name));
+    b.addEventListener('click', () => applySaved(r));
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '×';
+    x.setAttribute('aria-label', `Delete ${r.name}`); x.title = 'Delete';
+    x.addEventListener('click', () => { confirmName = r.name; renderSaved(); });
+    w.append(b, x); box.insertBefore(w, add);
+  });
+}
+
+function applySaved(r) {
+  Object.entries(r.U).forEach(([k, v]) => {
+    const e = sliderEls[k]; if (!e || typeof v !== 'number') return;
+    e.inp.value = v; U[k] = +e.inp.value; e.sync();
+  });
+  Sound.setVolume(U.vol);
+  if (COLOURS.some(c => c.id === r.colour)) setColour(r.colour);
+  if (r.glitter in GLIT_KIND) setGlitter(r.glitter);
+  S.sj.fill(-1);
+  markPreset(savedKey(r.name));
+}
+
+function openSave() {
+  const f = $('saveForm'), inp = $('saveName');
+  f.hidden = false;
+  inp.value = st.preset && st.preset.startsWith('saved:') ? st.preset.slice(6) : '';
+  inp.focus(); inp.select();
+}
+
+function saveCurrent() {
+  let name = $('saveName').value.trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (!name) { let n = savedSlimes.length + 1; while (savedSlimes.some(r => r.name === 'My slime ' + n)) n++; name = 'My slime ' + n; }
+  const rec = { name, U: { ...U }, colour: st.colour, glitter: st.glitter, savedAt: Date.now() };
+  const i = savedSlimes.findIndex(r => r.name.toLowerCase() === name.toLowerCase());
+  if (i >= 0) savedSlimes[i] = rec; else savedSlimes.push(rec);
+  const kept = persistSaved();
+  st.preset = savedKey(name);
+  confirmName = null; renderSaved(); markPreset(savedKey(name));
+  $('saveForm').hidden = true;
+  Sound.plop();
+  toast((i >= 0 ? `Updated “${name}”` : `Saved “${name}”`) + (kept ? '' : '. This browser won’t keep it after you close it.'));
 }
 
 function shake() {
@@ -1232,6 +1347,7 @@ addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => { if (document.hidden) Sound.stretch(0); });
 
 // boot
+renderSaved();
 resize();
 sliderEls.amount.inp.value = U.amount; sliderEls.amount.sync();
 recolour();
