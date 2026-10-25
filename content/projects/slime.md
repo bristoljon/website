@@ -41,7 +41,7 @@ What came back is a proper bit of kit. Claude wrote the physics engine from scra
 -   **Magnet** gathers it up towards your finger.
 -   **Add** squeezes out more slime and **Slurp** sucks it back up.
 
-The top bar has mute, shake, install and refill. The sliders button opens the mixing menu, where you can pick a recipe (Classic, Jelly, Butter, Stringy, Putty or Water) or fiddle with firmness, gooeyness, springiness and how far it stretches before it snaps. There are eight colours, including Galaxy, Rainbow and Unicorn, plus gold, holographic or snow glitter, gravity, and how sticky the tray is. Made a good one? Tap **+ Save**, give it a name, and it joins the recipes with every setting kept, colour and glitter included.
+The top bar has mute, shake, install and refill. The sliders button opens the mixing menu, where you can pick a recipe (Classic, Jelly, Butter, Stringy, Putty or Water) or fiddle with firmness, gooeyness, springiness and how far it stretches before it snaps. There are eight colours, including Galaxy, Rainbow and Unicorn, plus gold, holographic or snow glitter, gravity, and how sticky the tray is. The Sound section is a little mixer: pitch, wobble, wetness, thump, crispness, stretch creak, snaps and splats, and an echo that goes from kitchen table to giant cave, with a button to hear it as you go. Made a good one? Tap **+ Save**, give it a name, and it joins the recipes with every setting kept, colour and glitter included.
 
 **Install it.** Tap Install and it goes on the home screen as an app, opens full screen with no browser bars in the way, and works without Wi-Fi once it's been opened. Android, Chrome and Edge show their own install prompt. On an iPad or iPhone the button shows the two taps for Add to Home Screen, since Safari doesn't let a page install itself.
 
@@ -54,6 +54,6 @@ The top bar has mute, shake, install and refill. The sliders button opens the mi
 -   **Fingers:** Pointer Events, so mouse, pen and any number of touches all work the same way. Finger positions are interpolated across the physics substeps, so fast swipes don't tunnel through the slime.
 -   **Rendering:** WebGL 2 metaballs. Each particle is drawn as a soft splat into a half-float buffer, carrying its colour, which is how two colours blend where they meet. A second, blurrier pass at quarter resolution gives the domed height. The final pass works out the surface normals and lighting, the specular shine, see-through thickness and a soft shadow on the tray.
 -   **App:** a web app manifest with `display: fullscreen`, and a service worker that serves everything from cache and refreshes it in the background, so it opens instantly offline and picks up new versions on the next launch. The install button uses `beforeinstallprompt` where the browser has it.
--   **Sound:** Web Audio. Bandpassed noise sweeps and pitch-dropping sine waves make the squishes, a filtered noise loop with a wobble follows how fast you're dragging, and tiny rising blips give the wet crackle.
+-   **Sound:** Web Audio. Bandpassed noise sweeps and pitch-dropping sine waves make the squishes, a filtered noise loop with a wobble follows how fast you're dragging, and tiny rising blips give the wet crackle. The mixer scales each layer separately, shifts every filter up or down for crispness, and feeds a darkening feedback delay for the echo.
 
 </div>

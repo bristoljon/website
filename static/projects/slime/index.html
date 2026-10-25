@@ -548,9 +548,16 @@ const SECTIONS = [
     { id: 'size', label: 'Finger size', min: 24, max: 140, step: 1, v: 60, fmt: v => Math.round(v) + ' px' },
     { id: 'grip', label: 'Grip', v: .6, fmt: pct },
   ] },
-  { title: 'Sound', sliders: [
+  { title: 'Sound', sound: true, sliders: [
     { id: 'vol', label: 'Volume', v: .7, fmt: pct },
-    { id: 'pitch', label: 'Squelch pitch', min: .5, max: 1.8, step: .01, v: 1, fmt: v => v.toFixed(2) + '×' },
+    { id: 'pitch', label: 'Pitch', min: .5, max: 1.8, step: .01, v: 1, fmt: v => v.toFixed(2) + '×', hint: 'Low and gloopy to high and squeaky' },
+    { id: 'wobble', label: 'Wobble', v: .38, fmt: pct, hint: 'How different each squelch sounds from the last' },
+    { id: 'wet', label: 'Wetness', v: .5, fmt: pct, hint: 'Bubbles and crackle' },
+    { id: 'thump', label: 'Thump', v: .5, fmt: pct, hint: 'The deep squish under your fingers' },
+    { id: 'crisp', label: 'Crispness', v: .5, fmt: pct, hint: 'Muffled to crunchy' },
+    { id: 'creak', label: 'Stretch creak', v: .5, fmt: pct, hint: 'The squeaky hum while you drag', preview: 'creak' },
+    { id: 'snaps', label: 'Snaps and splats', v: .5, fmt: pct, hint: 'Strands breaking and slime hitting the walls', preview: 'snap' },
+    { id: 'echo', label: 'Echo', v: 0, fmt: pct, hint: 'Kitchen table to giant cave' },
   ] },
   { title: 'Amount', amount: true, sliders: [
     { id: 'amount', label: 'Slime in the tray', min: 200, max: 1800, step: 50, v: 900, fmt: v => v + ' blobs', hint: 'Applies when you refill' },
@@ -863,14 +870,24 @@ function render(time) {
 
 // ------------------------------------------------------------------ sound
 const Sound = (() => {
-  let ac = null, out = null, noise = null, loop = null;
+  let ac = null, out = null, noise = null, loop = null, echo = null, creakUntil = 0;
   const last = {};
+  // mixer: every slider is 0..1 with 0.5 as the original sound
+  const mix = () => ({
+    wet: U.wet * 2, thump: U.thump * 2, snap: U.snaps * 2, creak: U.creak * 2,
+    crisp: Math.pow(2, (U.crisp - 0.5) * 2.4), hiss: 0.6 + U.crisp * 0.8,
+  });
   function ensure() {
     if (!ac) {
       try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
       out = ac.createGain(); out.gain.value = U.vol;
       const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5;
       out.connect(comp); comp.connect(ac.destination);
+      // echo: feedback delay, darkened a little on each repeat
+      const dl = ac.createDelay(1.5), fb = ac.createGain(), lp = ac.createBiquadFilter(), eg = ac.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 2600;
+      out.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(eg); eg.connect(comp);
+      echo = { dl, fb, eg };
       const len = ac.sampleRate * 2; noise = ac.createBuffer(1, len, ac.sampleRate);
       const d = noise.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       const src = ac.createBufferSource(); src.buffer = noise; src.loop = true;
@@ -880,61 +897,75 @@ const Sound = (() => {
       const g = ac.createGain(); g.gain.value = 0;
       src.connect(bp); bp.connect(g); g.connect(out); src.start();
       loop = { bp, g, lfo };
+      setMix();
     }
     if (ac.state === 'suspended') ac.resume();
   }
+  function setMix() {
+    if (!echo) return;
+    const t = ac.currentTime, e = U.echo;
+    echo.dl.delayTime.setTargetAtTime(0.09 + e * 0.3, t, 0.05);
+    echo.fb.gain.setTargetAtTime(e * 0.62, t, 0.05);
+    echo.eg.gain.setTargetAtTime(e * 0.8, t, 0.05);
+  }
   const ok = () => ac && !st.muted && ac.state === 'running';
   const can = (n, ms) => { const t = performance.now(); if (last[n] && t - last[n] < ms) return false; last[n] = t; return true; };
-  const P = () => U.pitch * (0.85 + Math.random() * 0.3);
+  const rnd = k => 1 + (Math.random() * 2 - 1) * U.wobble * k;
+  const P = () => U.pitch * rnd(0.4);
+  const clampF = f => Math.min(16000, Math.max(30, f));
   function env(param, t, peak, a, d) { param.setValueAtTime(0.0001, t); param.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + a); param.exponentialRampToValueAtTime(0.0001, t + a + d); }
   function nz(t, dur, type, f0, f1, q, peak, a) {
+    const m = mix(); peak *= m.hiss;
+    if (peak < 0.004) return;
     const s = ac.createBufferSource(); s.buffer = noise;
     const f = ac.createBiquadFilter(); f.type = type; f.Q.value = q;
-    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    f.frequency.setValueAtTime(clampF(f0 * m.crisp), t); f.frequency.exponentialRampToValueAtTime(clampF(f1 * m.crisp), t + dur);
     const g = ac.createGain(); env(g.gain, t, peak, a, dur);
     s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random() * 1.5); s.stop(t + a + dur + 0.05);
   }
   function tone(t, dur, type, f0, f1, peak, a) {
+    if (peak < 0.004) return;
     const o = ac.createOscillator(); o.type = type;
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     const g = ac.createGain(); env(g.gain, t, peak, a, dur);
     o.connect(g); g.connect(out); o.start(t); o.stop(t + a + dur + 0.05);
   }
-  function blip(t, amt, p) { tone(t, 0.05, 'sine', 260 * p, 820 * p, 0.16 * amt, 0.004); }
+  function blip(t, amt, p) { tone(t, 0.05, 'sine', 260 * p, 820 * p, 0.16 * amt * mix().wet, 0.004); }
   return {
-    ensure,
+    ensure, setMix,
     setVolume(v) { if (out) out.gain.setTargetAtTime(v, ac.currentTime, 0.03); },
     squish(amt = 1) {
       if (!ok() || !can('squish', 60)) return;
-      const t = ac.currentTime, p = P();
+      const t = ac.currentTime, p = P(), m = mix();
       nz(t, 0.24, 'bandpass', 1500 * p, 210 * p, 2.4, 0.55 * amt, 0.012);
-      tone(t, 0.18, 'sine', 190 * p, 62 * p, 0.32 * amt, 0.008);
+      tone(t, 0.18, 'sine', 190 * p, 62 * p, 0.32 * amt * m.thump, 0.008);
       blip(t + 0.03 + Math.random() * 0.03, amt * 0.8, p);
       blip(t + 0.09 + Math.random() * 0.04, amt * 0.6, p * 1.2);
+      if (U.wet > 0.6) blip(t + 0.15 + Math.random() * 0.05, amt * 0.5, p * 1.45);
     },
     release(amt = 1) {
       if (!ok() || !can('release', 60)) return;
-      const t = ac.currentTime, p = P();
+      const t = ac.currentTime, p = P(), m = mix();
       nz(t, 0.16, 'bandpass', 300 * p, 1300 * p, 3, 0.35 * amt, 0.01);
-      tone(t, 0.08, 'sine', 240 * p, 700 * p, 0.2 * amt, 0.005);
+      tone(t, 0.08, 'sine', 240 * p, 700 * p, 0.2 * amt * (0.4 + m.thump * 0.6), 0.005);
     },
     wet(amt) {
       if (!ok() || !can('wet', 35)) return;
-      const t = ac.currentTime, p = P() * (0.8 + Math.random() * 0.6);
+      const t = ac.currentTime, p = P() * rnd(0.8);
       blip(t, 0.6 + amt * 0.6, p);
-      nz(t, 0.04, 'bandpass', 2200 * p, 900 * p, 4, 0.18 * amt, 0.003);
+      nz(t, 0.04, 'bandpass', 2200 * p, 900 * p, 4, 0.18 * amt * mix().wet, 0.003);
     },
     snap(amt) {
       if (!ok() || !can('snap', 110)) return;
-      const t = ac.currentTime, p = P();
-      nz(t, 0.05, 'highpass', 2600 * p, 1800 * p, 0.7, 0.3 * amt, 0.002);
-      tone(t, 0.1, 'sine', 420 * p, 120 * p, 0.22 * amt, 0.003);
+      const t = ac.currentTime, p = P(), m = mix();
+      nz(t, 0.05, 'highpass', 2600 * p, 1800 * p, 0.7, 0.3 * amt * m.snap, 0.002);
+      tone(t, 0.1, 'sine', 420 * p, 120 * p, 0.22 * amt * m.snap, 0.003);
     },
     splat(amt) {
       if (!ok() || !can('splat', 140)) return;
-      const t = ac.currentTime, p = P();
-      nz(t, 0.18, 'lowpass', 900 * p, 140 * p, 1, 0.7 * amt, 0.006);
-      tone(t, 0.16, 'sine', 120 * p, 45 * p, 0.45 * amt, 0.005);
+      const t = ac.currentTime, p = P(), m = mix();
+      nz(t, 0.18, 'lowpass', 900 * p, 140 * p, 1, 0.7 * amt * m.snap, 0.006);
+      tone(t, 0.16, 'sine', 120 * p, 45 * p, 0.45 * amt * m.snap * (0.4 + m.thump * 0.6), 0.005);
     },
     slurp() {
       if (!ok() || !can('slurp', 170)) return;
@@ -948,12 +979,20 @@ const Sound = (() => {
       tone(t, 0.07, 'sine', 180 * p, 520 * p, 0.22, 0.004);
       nz(t, 0.06, 'lowpass', 700 * p, 300 * p, 1, 0.15, 0.004);
     },
-    stretch(level) {
+    stretch(level, preview) {
       if (!loop) return;
-      const t = ac.currentTime, on = !st.muted && level > 0.02;
-      loop.g.gain.setTargetAtTime(on ? Math.min(level, 1) * 0.22 : 0, t, 0.06);
-      loop.bp.frequency.setTargetAtTime((220 + level * 650) * U.pitch, t, 0.08);
-      loop.lfo.frequency.setTargetAtTime(4 + level * 12, t, 0.1);
+      if (!preview && performance.now() < creakUntil) return;
+      const t = ac.currentTime, m = mix(), on = !st.muted && level > 0.02;
+      loop.g.gain.setTargetAtTime(on ? Math.min(level, 1) * 0.22 * m.creak : 0, t, 0.06);
+      loop.bp.frequency.setTargetAtTime(clampF((220 + level * 650) * U.pitch * m.crisp), t, 0.08);
+      loop.lfo.frequency.setTargetAtTime((4 + level * 12) * (0.6 + U.wobble), t, 0.1);
+    },
+    // hear the creak from the menu without touching the slime
+    previewCreak(ms) {
+      ensure();
+      creakUntil = performance.now() + ms;
+      this.stretch(0.75, true);
+      setTimeout(() => { creakUntil = 0; this.stretch(0, true); }, ms);
     },
   };
 })();
@@ -1046,7 +1085,7 @@ function frame(t) {
     else if (p.mode === 'poke' || p.mode === 'swirl' || p.mode === 'pull') { p.x = p.rx; p.y = p.ry; contact = touching(p, p.R * (p.mode === 'pull' ? 2 : 1.3)) ? 1 : 0; }
     if (p.mode === 'swirl' && contact) stretchLevel += 0.35;
     stretchLevel += contact * Math.min(1, speed / 22);
-    if (contact && speed > 3 && Math.random() < Math.min(0.5, speed / 60)) Sound.wet(Math.min(1, speed / 30));
+    if (contact && speed > 3 && Math.random() < Math.min(0.8, speed / 60 * U.wet * 2)) Sound.wet(Math.min(1, speed / 30));
   }
 
   // physics substeps with interpolated finger positions
@@ -1112,6 +1151,18 @@ function setGlitter(k) {
   st.glitter = k;
   document.querySelectorAll('#glitter .chip').forEach(x => x.setAttribute('aria-pressed', x.dataset.g === k));
 }
+// play a little of the current sound mix from the menu
+let previewTimers = [];
+function previewSound(kind) {
+  Sound.ensure();
+  previewTimers.forEach(clearTimeout);
+  const seq = kind === 'creak' ? [[40, () => Sound.previewCreak(900)]]
+    : kind === 'snap' ? [[40, () => Sound.snap(1)], [260, () => Sound.splat(0.8)]]
+    : kind === 'demo' ? [[40, () => Sound.squish(1)], [200, () => Sound.previewCreak(600)], [260, () => Sound.wet(0.8)], [390, () => Sound.wet(0.6)],
+        [520, () => Sound.wet(0.9)], [700, () => Sound.snap(0.9)], [880, () => Sound.release(1)], [1150, () => Sound.splat(0.7)]]
+    : [[40, () => Sound.squish(1)], [220, () => Sound.wet(0.7)], [360, () => Sound.release(0.8)]];
+  previewTimers = seq.map(([ms, f]) => setTimeout(f, ms));
+}
 // any change outside the six recipe sliders means a saved slime no longer matches
 function settingsTouched() { if (st.preset && st.preset.startsWith('saved:')) markPreset(null); }
 function paintRange(inp) { const p = (inp.value - inp.min) / (inp.max - inp.min) * 100; inp.style.setProperty('--p', p + '%'); }
@@ -1172,12 +1223,24 @@ SECTIONS.forEach(sec => {
     inp.addEventListener('input', () => {
       U[d.id] = +inp.value; sync();
       if (d.id === 'vol') Sound.setVolume(U.vol);
+      if (d.id === 'echo') Sound.setMix();
       if (['firm', 'pack', 'goo', 'spring', 'mould', 'stretch'].includes(d.id)) markPreset(null); else settingsTouched();
     });
+    if (sec.sound) inp.addEventListener('change', () => previewSound(d.preview));
     sliderEls[d.id] = { inp, sync };
     sync();
     el.appendChild(row);
   });
+  if (sec.sound) {
+    const bs = document.createElement('div'); bs.className = 'btns';
+    bs.innerHTML = '<button class="btn" id="bHear">Play a squelch</button><button class="btn ghost" id="bSoundReset">Reset sound</button>';
+    bs.querySelector('#bHear').addEventListener('click', () => previewSound('demo'));
+    bs.querySelector('#bSoundReset').addEventListener('click', () => {
+      sec.sliders.forEach(d => { const e = sliderEls[d.id]; e.inp.value = d.v; U[d.id] = d.v; e.sync(); });
+      Sound.setVolume(U.vol); Sound.setMix(); settingsTouched(); previewSound();
+    });
+    el.appendChild(bs);
+  }
   if (sec.amount) {
     const bs = document.createElement('div'); bs.className = 'btns';
     bs.innerHTML = '<button class="btn" id="bRefill">Refill the tray</button><button class="btn ghost" id="bSplit">Split in two</button>';
@@ -1240,7 +1303,7 @@ function applySaved(r) {
     const e = sliderEls[k]; if (!e || typeof v !== 'number') return;
     e.inp.value = v; U[k] = +e.inp.value; e.sync();
   });
-  Sound.setVolume(U.vol);
+  Sound.setVolume(U.vol); Sound.setMix();
   if (COLOURS.some(c => c.id === r.colour)) setColour(r.colour);
   if (r.glitter in GLIT_KIND) setGlitter(r.glitter);
   S.sj.fill(-1);
