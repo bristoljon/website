@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="description" content="A stretchy, squelchy slime toy for tablets and phones. Multi-touch, six finger tools, recipes, glitter and sound.">
 <meta name="theme-color" content="#d7d3ea">
+<link rel="manifest" href="/projects/slime/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Slime Tray">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/projects/slime/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/projects/slime/apple-touch-icon.png">
 <title>Slime Tray · bristoljon.uk</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -76,7 +78,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outli
 .tool svg { width: 24px; height: 24px; }
 .tool[aria-pressed="true"] { background: var(--slime); color: var(--ink); }
 .tool:not([aria-pressed="true"]):hover { background: var(--chip); color: var(--ink); }
-@media (max-width: 420px) { .brand h1 { font-size: 20px; } .round { width: 38px; height: 38px; } .actions { gap: 6px; } .tool { width: 52px; height: 52px; font-size: 10px; } .dock { gap: 2px; padding: 5px; } }
+@media (max-width: 420px) { .pill { width: 36px; padding: 0; justify-content: center; } .pill span { display: none; } .brand h1 { font-size: 20px; } .round { width: 36px; height: 36px; } .round svg { width: 20px; height: 20px; } .actions { gap: 4px; } .top { gap: 8px; } .tool { width: 52px; height: 52px; font-size: 10px; } .dock { gap: 2px; padding: 5px; } }
 
 .hint {
   position: absolute; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 72px); transform: translateX(-50%);
@@ -128,6 +130,19 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .btn { padding: 10px 14px; border-radius: 12px; background: var(--ink); color: var(--panel); font-weight: 500; font-size: 14px; }
 .btn.ghost { background: var(--chip); color: var(--ink); }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill { width: auto; padding: 0 16px 0 12px; border-radius: 999px; display: flex; gap: 6px; font-weight: 600; font-size: 14px; }
+.sheet {
+  position: absolute; inset: 0; display: grid; place-items: center; background: rgba(42,33,64,.45);
+  padding-block: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.sheet .card { width: 100%; max-width: 380px; background: var(--panel); border-radius: 22px; padding: 22px; display: grid; gap: 14px; box-shadow: 0 20px 60px rgba(42,33,64,.35); user-select: text; -webkit-user-select: text; }
+.sheet h2 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 22px; line-height: 1.15; text-wrap: balance; }
+.sheet ol { margin: 0; padding-left: 22px; display: grid; gap: 10px; font-size: 15px; line-height: 1.45; }
+.sheet .ico { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--chip); vertical-align: -7px; margin-left: 2px; font-style: normal; }
+.sheet .ico svg { width: 17px; height: 17px; }
+.sheet p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.sheet .btn { justify-self: end; padding-inline: 20px; }
 .about { padding-top: 14px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .about a { color: var(--ink); font-weight: 500; }
 .err { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 16px; }
@@ -156,8 +171,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
       <button class="round" id="bShake" aria-label="Shake the tray" title="Shake">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="16" rx="2.5"/><path d="M3 9v6M21 9v6"/></svg>
       </button>
-      <button class="round" id="bFull" aria-label="Go full screen" aria-pressed="false" title="Full screen (F)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path id="fsIn" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path id="fsOut" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" style="display:none"/></svg>
+      <button class="round pill" id="bInstall" hidden aria-label="Install Slime Tray as an app" title="Install as an app">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span>Install</span>
       </button>
       <button class="round" id="bReset" aria-label="Refill the tray" title="Refill">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>
@@ -178,6 +193,23 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
     </header>
     <div class="scroll" id="scroll"></div>
   </aside>
+
+  <div class="sheet" id="installSheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="card">
+      <h2 id="sheetTitle">Put Slime Tray on your home screen</h2>
+      <ol data-os="ios">
+        <li>Tap <b>Share</b> <i class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg></i>. In Safari it can be inside the <b>•••</b> menu.</li>
+        <li>Choose <b>Add to Home Screen</b> <i class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg></i>.</li>
+        <li>Tap <b>Add</b>.</li>
+      </ol>
+      <ol data-os="mac" hidden>
+        <li>In Safari's menu bar, choose <b>File</b> › <b>Add to Dock</b>.</li>
+        <li>Click <b>Add</b>.</li>
+      </ol>
+      <p>It opens full screen like an app and keeps working without Wi-Fi once it's been opened.</p>
+      <button class="btn" id="bSheetClose">Got it</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -1029,6 +1061,12 @@ function updateCount() { countEl.textContent = S.N.toLocaleString() + ' blobs'; 
 let hintGone = false;
 function hideHint() { if (!hintGone) { hintGone = true; $('hint').classList.add('gone'); } }
 setTimeout(hideHint, 7000);
+let toastT = 0;
+function toast(msg) {
+  const h = $('hint'); hintGone = true;
+  h.textContent = msg; h.classList.remove('gone');
+  clearTimeout(toastT); toastT = setTimeout(() => h.classList.add('gone'), 4500);
+}
 
 const dock = $('dock');
 TOOLS.forEach(tl => {
@@ -1151,34 +1189,43 @@ $('bSound').addEventListener('click', () => {
   $('sndWave').style.display = st.muted ? 'none' : ''; $('sndX').style.display = st.muted ? '' : 'none';
   Sound.stretch(0);
 });
-// full screen (hidden where the browser has no element full screen, e.g. iPhone Safari)
-const bFull = $('bFull'), root = document.documentElement;
-const fsReq = root.requestFullscreen || root.webkitRequestFullscreen;
-const fsExit = document.exitFullscreen || document.webkitExitFullscreen;
-const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-if (!fsReq || (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) === false) bFull.hidden = true;
-function toggleFull() {
-  try {
-    const r = fsOn() ? fsExit.call(document) : fsReq.call(root, { navigationUI: 'hide' });
-    if (r && r.catch) r.catch(() => { bFull.hidden = true; });
-  } catch (_) { bFull.hidden = true; }
+// install as an app (only on the hosted page, which links a manifest)
+const bInstall = $('bInstall'), sheet = $('installSheet');
+const pwa = !!document.querySelector('link[rel="manifest"]');
+const mq = q => !!(window.matchMedia && matchMedia(q).matches);
+const installed = () => mq('(display-mode: standalone)') || mq('(display-mode: fullscreen)') || navigator.standalone === true;
+const ua = navigator.userAgent;
+const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isMacSafari = !isIOS && /Macintosh/.test(ua) && /Version\/[\d.]+.*Safari/.test(ua) && !/Chrome|Chromium|Edg\/|Firefox/.test(ua);
+let deferredPrompt = null;
+function syncInstall() { bInstall.hidden = !pwa || installed() || !(deferredPrompt || isIOS || isMacSafari); }
+function openSheet() {
+  sheet.querySelectorAll('[data-os]').forEach(el => el.hidden = el.dataset.os !== (isIOS ? 'ios' : 'mac'));
+  sheet.hidden = false; $('bSheetClose').focus();
 }
-function syncFull() {
-  const on = fsOn();
-  bFull.setAttribute('aria-pressed', on);
-  bFull.setAttribute('aria-label', on ? 'Leave full screen' : 'Go full screen');
-  $('fsIn').style.display = on ? 'none' : ''; $('fsOut').style.display = on ? '' : 'none';
-  setTimeout(resize, 120);
+function closeSheet() { if (!sheet.hidden) { sheet.hidden = true; bInstall.focus(); } }
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; syncInstall(); });
+addEventListener('appinstalled', () => { deferredPrompt = null; syncInstall(); toast('Installed. Open Slime Tray from your home screen.'); });
+bInstall.addEventListener('click', async () => {
+  Sound.ensure();
+  if (deferredPrompt) {
+    const d = deferredPrompt; deferredPrompt = null;
+    try { d.prompt(); await d.userChoice; } catch (_) {}
+    syncInstall();
+  } else openSheet();
+});
+$('bSheetClose').addEventListener('click', closeSheet);
+sheet.addEventListener('pointerdown', e => { if (e.target === sheet) closeSheet(); });
+syncInstall();
+if (window.matchMedia) { const m = matchMedia('(display-mode: standalone)'); if (m.addEventListener) m.addEventListener('change', syncInstall); }
+if (pwa && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  addEventListener('load', () => navigator.serviceWorker.register('/projects/slime/sw.js', { scope: '/projects/slime/' }).catch(() => {}));
 }
-bFull.addEventListener('click', toggleFull);
-document.addEventListener('fullscreenchange', syncFull);
-document.addEventListener('webkitfullscreenchange', syncFull);
 
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
-  if (e.key === 'f' || e.key === 'F') toggleFull();
   const tl = TOOLS.find(t => t.key === e.key); if (tl) setMode(tl.id);
-  if (e.key === 'Escape') setPanel(false);
+  if (e.key === 'Escape') { closeSheet(); setPanel(false); }
   if (e.key === ' ') { e.preventDefault(); shake(); }
 });
 addEventListener('resize', resize);
