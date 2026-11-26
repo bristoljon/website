@@ -68,8 +68,10 @@ NY = len(DEM);
 DX = AREA_W_M / (NX - 1);
 DY = AREA_H_M / (NY - 1);
 rot_quarter = round(map_rotation / 90) % 2 == 1;
-mm_per_m = map_zoom * max(inner_w / (rot_quarter ? AREA_H_M : AREA_W_M),
-                          inner_d / (rot_quarter ? AREA_W_M : AREA_H_M));
+// The map spans the flared outer footprint, so terraces reach under the walls at every
+// height (the walls hide that strip). Contour Maker's export samples exactly this area.
+mm_per_m = map_zoom * max(width * flare / (rot_quarter ? AREA_H_M : AREA_W_M),
+                          depth * flare / (rot_quarter ? AREA_W_M : AREA_H_M));
 first_level = floor(ELEV_MIN / contour_interval) + 1;
 last_level = floor(ELEV_MAX / contour_interval);
 LEVELS = [for (k = [first_level : last_level]) k * contour_interval];
@@ -95,6 +97,8 @@ module outline(w, d) {
 }
 module outer2d() outline(width, depth);
 module inner2d() offset(delta = -wall) outer2d();
+// outer outline at height z, following the wall's flare
+module flared_outer2d(z) scale(1 + (flare - 1) * z / height) outer2d();
 
 // ------------------------------------------------------------------ marching squares
 // Region of the map at or above elevation t, in metres, centred on the origin.
@@ -170,7 +174,7 @@ module terrain() {
             color(tint(k / max(1, len(LEVELS) - 1)))
             translate([0, 0, z - EPS]) linear_extrude(terrace_step + EPS)
                 offset(delta = -0.01)   // split outlines that touch at one point (non-manifold for CGAL)
-                    intersection() { outer2d(); region(LEVELS[k]); }
+                    intersection() { flared_outer2d(z); region(LEVELS[k]); }
         if (style != "terraces")
             color([0.45, 0.28, 0.15])
             translate([0, 0, (style == "lines" ? floor_thickness : z + terrace_step) - EPS])

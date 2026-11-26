@@ -202,14 +202,34 @@ function scheduleBuild() {
   clearTimeout(buildTimer);
   buildTimer = setTimeout(requestBuild, 250);
 }
+// Size in mm the terrain grid covers. In a bowl it reaches under the flared walls, so the
+// terraces meet the wall at every height (keep in step with sampleDims in worker.js).
+const sampleDims = () => params.bowl
+  ? [params.width * params.flare, params.depth * params.flare]
+  : [params.width, params.depth];
+
+/** The framed area, widened about its centre to cover sampleDims(). */
+function sampleArea() {
+  const a = currentArea();
+  if (!a) return null;
+  const [mw, md] = mapDims(), [sw, sd] = sampleDims();
+  const kx = sw / mw, ky = sd / md;
+  const cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2;
+  const hx = ((a.x1 - a.x0) / 2) * kx, hy = ((a.y1 - a.y0) / 2) * ky;
+  return { x0: cx - hx, y0: cy - hy, x1: cx + hx, y1: cy + hy, lat: a.lat,
+           widthM: a.widthM * kx, heightM: a.heightM * ky };
+}
+
+let builtArea = null;
 function requestBuild() {
-  const area = currentArea();
+  const area = sampleArea();
   if (!area) return;
-  const [mw, md] = mapDims();
+  const [mw, md] = sampleDims();
   const nx = mw >= md ? params.grid : Math.max(8, Math.round((params.grid * mw) / md));
   const ny = mw >= md ? Math.max(8, Math.round((params.grid * md) / mw)) : params.grid;
   // round bounds so tiny float jitter doesn't refetch elevation
   for (const k of ['x0', 'y0', 'x1', 'y1']) area[k] = +area[k].toFixed(7);
+  builtArea = area;
   worker.postMessage({ type: 'build', id: ++buildId, area, params: { ...params }, nx, ny });
   setStatus('Working…');
   saveHash();
@@ -336,8 +356,7 @@ document.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('cl
   if (!lastBuild) return;
   const fmt = b.dataset.export;
   if (fmt === 'scad') {
-    const area = currentArea();
-    const text = toSCAD(params, lastBuild.stats.dem, area, $('name').value.trim() || 'Contour map');
+    const text = toSCAD(params, lastBuild.stats.dem, builtArea, $('name').value.trim() || 'Contour map');
     return download(text, `${slug()}.scad`, 'text/plain');
   }
   pendingExport = fmt;

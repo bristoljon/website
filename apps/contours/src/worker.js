@@ -55,6 +55,11 @@ function toMesh(m) {
   return { positions, indices: new Uint32Array(g.triVerts) };
 }
 
+/** Size in mm of the area the terrain grid covers (see main.js extendArea). */
+export function sampleDims(p) {
+  return p.bowl ? [p.width * p.flare, p.depth * p.flare] : [p.width, p.depth];
+}
+
 export function footprintShape(CrossSection, p, w, d, r) {
   r = Math.max(0, Math.min(r, w / 2 - 0.01, d / 2 - 0.01));
   switch (p.shape) {
@@ -82,8 +87,9 @@ function build(wasm, terrain, area, p) {
   const bowl = p.bowl;
   const outer = keep(footprintShape(CrossSection, p, p.width, p.depth, p.corner));
   const inner = bowl ? keep(outer.offset(-p.wall, 'Round', 2, 96)) : outer;
-  const mapW = bowl ? p.width - 2 * p.wall : p.width;
-  const mapD = bowl ? p.depth - 2 * p.wall : p.depth;
+  // In a bowl the walls flare outwards as they rise, so the terrain is sampled out to the
+  // flared outer footprint (main.js widens the area to match) and later clipped to the cup.
+  const [mapW, mapD] = sampleDims(p);
   const mapRect = keep(CrossSection.square([mapW, mapD], true));
 
   let { dem, nx, ny, min, max } = terrain;
@@ -104,7 +110,7 @@ function build(wasm, terrain, area, p) {
     if (region.isEmpty()) return;
     const zTop = p.base + (k + 1) * p.step;
     if (p.style !== 'lines') {
-      const slab = keep(region.intersect(outer));
+      const slab = bowl ? region : keep(region.intersect(outer));
       if (!slab.isEmpty()) terraces.push(keep(keep(slab.extrude(p.step)).translate([0, 0, p.base + k * p.step])));
     }
     if (p.style !== 'terraces') {
@@ -121,7 +127,14 @@ function build(wasm, terrain, area, p) {
     const walls = keep(keep(outer.subtract(inner)).extrude(p.height, 0, 0, [p.flare, p.flare]));
     shell = keep(Manifold.union(shell, walls));
   }
-  const terrainSolid = terraces.length ? keep(Manifold.compose(terraces)) : null;
+  let terrainSolid = terraces.length ? keep(Manifold.compose(terraces)) : null;
+  if (terrainSolid && bowl) {
+    // clip to the middle of the flared wall: buried in the wall at every height, but clear of
+    // its outer face (coincident faces would flicker in the preview)
+    const mid = keep(outer.offset(-p.wall / 2, 'Round', 2, 96));
+    const cup = keep(mid.extrude(p.height, 0, 0, [p.flare, p.flare]));
+    terrainSolid = keep(terrainSolid.intersect(cup));
+  }
   const lineSolid = lines.length ? keep(Manifold.compose(lines)) : null;
   lastParts = [shell, terrainSolid, lineSolid];
 
