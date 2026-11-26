@@ -202,7 +202,8 @@ The old site's standalone pages are plain HTML/CSS/JS, served as-is from
 
 - **`static/projects/<name>/`** holds apps that have a project page: sudoku,
   dozenal, 3d2, onetimepad and units (Time is Money). Their project pages link
-  to them.
+  to them. Contour Maker is built from source in `apps/contours/` by
+  `npm run sync:contours` (see `apps/contours/README.md`).
 - **`static/misc/<name>/`** holds the small ones with no project page:
   drinkscalc, suncalc, shader, taptimer, stylechanger and spoof. Each has an
   entry in `content/misc/<name>.md` (title, date, summary, source link). The

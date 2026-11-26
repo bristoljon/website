@@ -23,6 +23,11 @@
   status = 301
 
 [[redirects]]
+  from = "/contours"
+  to = "/projects/contours/"
+  status = 301
+
+[[redirects]]
   from = "/onetimepad"
   to = "/projects/onetimepad/"
   status = 301

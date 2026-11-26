@@ -1,0 +1,357 @@
+import 'leaflet/dist/leaflet.css';
+import './style.css';
+import L from 'leaflet';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { download, toSTL, to3MF, toSCAD } from './export.js';
+
+// ------------------------------------------------------------------ parameters
+const SCHEMA = [
+  { group: 'Shape', items: [
+    { key: 'shape', type: 'seg', def: 'rounded', options: [['rounded', 'Rounded'], ['rect', 'Square'], ['circle', 'Circle'], ['hex', 'Hexagon']] },
+    { key: 'width', label: 'Width', unit: 'mm', min: 40, max: 256, step: 1, def: 140 },
+    { key: 'depth', label: 'Depth', unit: 'mm', min: 40, max: 256, step: 1, def: 140 },
+    { key: 'corner', label: 'Corner radius', unit: 'mm', min: 0, max: 60, step: 1, def: 16, show: (p) => p.shape === 'rounded' || p.shape === 'hex' },
+    { key: 'base', label: 'Base thickness', unit: 'mm', min: 0.6, max: 6, step: 0.2, def: 1.6 },
+  ] },
+  { group: 'Contours', items: [
+    { key: 'style', type: 'seg', def: 'terraces', options: [['terraces', 'Terraces'], ['lines', 'Lines'], ['both', 'Both']] },
+    { key: 'interval', label: 'Contour interval', unit: 'm', min: 2, max: 200, step: 1, def: 20, hint: 'Density: height difference between contours' },
+    { key: 'step', label: 'Step height', unit: 'mm', min: 0.2, max: 4, step: 0.2, def: 0.8, hint: 'Depth: keep to a multiple of your layer height', show: (p) => p.style !== 'lines' },
+    { key: 'lineWidth', label: 'Line width', unit: 'mm', min: 0.4, max: 2, step: 0.1, def: 0.8, show: (p) => p.style !== 'terraces' },
+    { key: 'lineHeight', label: 'Line height', unit: 'mm', min: 0.2, max: 3, step: 0.2, def: 0.6, show: (p) => p.style !== 'terraces' },
+    { key: 'smoothing', label: 'Smoothing', unit: 'mm', min: 0, max: 2, step: 0.1, def: 0.5, hint: 'Rounds jaggies and drops slivers thinner than twice this' },
+    { key: 'grid', label: 'Detail', unit: 'samples', min: 60, max: 320, step: 10, def: 180 },
+    { key: 'seaClamp', type: 'check', label: 'Flatten below sea level', def: true },
+  ] },
+  { group: 'Bowl', items: [
+    { key: 'bowl', type: 'check', label: 'Make it a catch-all bowl', def: false },
+    { key: 'height', label: 'Bowl height', unit: 'mm', min: 10, max: 100, step: 1, def: 30, show: (p) => p.bowl },
+    { key: 'wall', label: 'Wall thickness', unit: 'mm', min: 1.2, max: 6, step: 0.2, def: 2.4, show: (p) => p.bowl },
+    { key: 'flare', label: 'Flare', unit: '×', min: 1, max: 1.3, step: 0.01, def: 1.06, show: (p) => p.bowl },
+  ] },
+];
+const FIELDS = SCHEMA.flatMap((g) => g.items);
+const DEFAULTS = Object.fromEntries(FIELDS.map((f) => [f.key, f.def]));
+const DEFAULT_VIEW = { lat: 51.745, lon: -2.215, zoom: 12 };
+
+// state from URL hash
+const hash = new URLSearchParams(location.hash.slice(1));
+const params = { ...DEFAULTS };
+for (const f of FIELDS) {
+  if (!hash.has(f.key)) continue;
+  const v = hash.get(f.key);
+  params[f.key] = f.type === 'check' ? v === '1' : f.type === 'seg' ? v : +v;
+}
+const view = {
+  lat: +(hash.get('lat') ?? DEFAULT_VIEW.lat),
+  lon: +(hash.get('lon') ?? DEFAULT_VIEW.lon),
+  zoom: +(hash.get('z') ?? DEFAULT_VIEW.zoom),
+};
+const $ = (id) => document.getElementById(id);
+if (hash.has('name')) $('name').value = hash.get('name');
+
+function saveHash() {
+  const h = new URLSearchParams();
+  const c = map.getCenter();
+  h.set('lat', c.lat.toFixed(5));
+  h.set('lon', c.lng.toFixed(5));
+  h.set('z', map.getZoom().toFixed(2));
+  for (const f of FIELDS)
+    if (params[f.key] !== f.def) h.set(f.key, f.type === 'check' ? (params[f.key] ? '1' : '0') : params[f.key]);
+  h.set('name', $('name').value);
+  history.replaceState(null, '', '#' + h.toString());
+}
+
+// ------------------------------------------------------------------ controls
+const fmt = (f, v) => (f.step < 1 ? (+v).toFixed(String(f.step).split('.')[1].length) : v) + (f.unit ? ` ${f.unit}` : '');
+function renderControls() {
+  const root = $('controls');
+  for (const g of SCHEMA) {
+    const sec = document.createElement('section');
+    sec.className = 'group';
+    sec.innerHTML = `<h2>${g.group}</h2>`;
+    for (const f of g.items) {
+      const el = document.createElement('div');
+      el.dataset.key = f.key;
+      if (f.type === 'seg') {
+        el.className = 'field';
+        el.innerHTML = `<div class="seg" role="radiogroup">${f.options.map(([v, l]) =>
+          `<label><input type="radio" name="${f.key}" value="${v}" ${params[f.key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+        el.addEventListener('change', (e) => update(f.key, e.target.value));
+      } else if (f.type === 'check') {
+        el.className = 'field check';
+        el.innerHTML = `<input type="checkbox" id="f-${f.key}" ${params[f.key] ? 'checked' : ''}><label class="name" for="f-${f.key}">${f.label}</label>`;
+        el.querySelector('input').addEventListener('change', (e) => update(f.key, e.target.checked));
+      } else {
+        el.className = 'field';
+        el.innerHTML = `<label class="name" for="f-${f.key}">${f.label}</label><output>${fmt(f, params[f.key])}</output>
+          <input type="range" id="f-${f.key}" min="${f.min}" max="${f.max}" step="${f.step}" value="${params[f.key]}">
+          ${f.hint ? `<span class="hint">${f.hint}</span>` : ''}`;
+        const out = el.querySelector('output');
+        el.querySelector('input').addEventListener('input', (e) => {
+          out.textContent = fmt(f, e.target.value);
+          update(f.key, +e.target.value);
+        });
+      }
+      sec.append(el);
+    }
+    root.append(sec);
+  }
+  applyVisibility();
+}
+function applyVisibility() {
+  for (const f of FIELDS)
+    document.querySelector(`[data-key="${f.key}"]`).hidden = f.show ? !f.show(params) : false;
+}
+function update(key, value) {
+  params[key] = value;
+  applyVisibility();
+  layoutFrame();
+  scheduleBuild();
+}
+
+// ------------------------------------------------------------------ map + frame
+const map = L.map('map', { zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 120 })
+  .setView([view.lat, view.lon], view.zoom);
+const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+  maxZoom: 17,
+  attribution: 'Map: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM | Style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+}).addTo(map);
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+});
+L.control.layers({ Topographic: topo, Streets: osm }, null, { position: 'topright' }).addTo(map);
+
+const mapDims = () => params.bowl
+  ? [params.width - 2 * params.wall, params.depth - 2 * params.wall]
+  : [params.width, params.depth];
+
+let frameRect = null;
+function layoutFrame() {
+  const pane = map.getContainer();
+  const W = pane.clientWidth, H = pane.clientHeight;
+  const [mw, md] = mapDims();
+  const aspect = mw / md, margin = 0.1;
+  let fw = W * (1 - 2 * margin), fh = fw / aspect;
+  if (fh > H * (1 - 2 * margin) - 30) { fh = H * (1 - 2 * margin) - 30; fw = fh * aspect; }
+  const x = (W - fw) / 2, y = (H - fh) / 2 - 10;
+  frameRect = { x, y, w: fw, h: fh };
+  // footprint outline inside the frame (the map fills the frame's bounding box)
+  const k = fw / mw;
+  const r = Math.max(0, (params.corner - (params.bowl ? params.wall : 0))) * k;
+  let shape;
+  if (params.shape === 'circle') {
+    const rx = fw / 2, ry = fh / 2, cx = x + rx, cy = y + ry;
+    shape = `M${cx - rx},${cy}a${rx},${ry} 0 1,0 ${2 * rx},0a${rx},${ry} 0 1,0 ${-2 * rx},0Z`;
+  } else if (params.shape === 'hex') {
+    shape = `M${x},${y + fh / 2}L${x + fw / 4},${y}L${x + 3 * fw / 4},${y}L${x + fw},${y + fh / 2}L${x + 3 * fw / 4},${y + fh}L${x + fw / 4},${y + fh}Z`;
+  } else {
+    const rr = params.shape === 'rect' ? 0 : Math.min(r, fw / 2, fh / 2);
+    shape = `M${x + rr},${y}H${x + fw - rr}A${rr},${rr} 0 0 1 ${x + fw},${y + rr}V${y + fh - rr}A${rr},${rr} 0 0 1 ${x + fw - rr},${y + fh}H${x + rr}A${rr},${rr} 0 0 1 ${x},${y + fh - rr}V${y + rr}A${rr},${rr} 0 0 1 ${x + rr},${y}Z`;
+  }
+  const svg = $('frame');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = `<path class="dim" d="M0,0H${W}V${H}H0Z ${shape}"/><path class="edge" d="${shape}"/>`;
+  updateFrameLabel();
+}
+
+function currentArea() {
+  if (!frameRect || frameRect.w < 20 || frameRect.h < 20) return null;
+  const { x, y, w, h } = frameRect;
+  const nw = map.project(map.containerPointToLatLng([x, y]), 0);
+  const se = map.project(map.containerPointToLatLng([x + w, y + h]), 0);
+  const lat = map.containerPointToLatLng([x + w / 2, y + h / 2]).lat;
+  const mPerPx = 156543.03392 * Math.cos((lat * Math.PI) / 180);
+  return { x0: nw.x, y0: nw.y, x1: se.x, y1: se.y, lat,
+           widthM: (se.x - nw.x) * mPerPx, heightM: (se.y - nw.y) * mPerPx };
+}
+function updateFrameLabel() {
+  const a = currentArea();
+  if (!a) return;
+  const [mw] = mapDims();
+  $('frameLabel').textContent = `${(a.widthM / 1000).toFixed(1)} × ${(a.heightM / 1000).toFixed(1)} km · 1:${Math.round(a.widthM * 1000 / mw).toLocaleString()}`;
+}
+
+map.on('move', updateFrameLabel);
+map.on('moveend', () => { saveHash(); scheduleBuild(); });
+new ResizeObserver(() => { map.invalidateSize(); layoutFrame(); }).observe(map.getContainer());
+
+$('search').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  if (!q) return;
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+    const [hit] = await r.json();
+    if (!hit) return setStatus(`No place found for “${q}”`, true);
+    const [s, n, w, e2] = hit.boundingbox.map(Number);
+    map.fitBounds([[s, w], [n, e2]], { padding: [60, 60], maxZoom: 14 });
+    $('name').value = hit.name || q;
+  } catch {
+    setStatus('Search failed', true);
+  }
+});
+$('name').addEventListener('change', saveHash);
+
+// ------------------------------------------------------------------ worker
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+let buildId = 0, buildTimer = 0, lastBuild = null, pendingExport = null;
+
+function scheduleBuild() {
+  clearTimeout(buildTimer);
+  buildTimer = setTimeout(requestBuild, 250);
+}
+function requestBuild() {
+  const area = currentArea();
+  if (!area) return;
+  const [mw, md] = mapDims();
+  const nx = mw >= md ? params.grid : Math.max(8, Math.round((params.grid * mw) / md));
+  const ny = mw >= md ? Math.max(8, Math.round((params.grid * md) / mw)) : params.grid;
+  // round bounds so tiny float jitter doesn't refetch elevation
+  for (const k of ['x0', 'y0', 'x1', 'y1']) area[k] = +area[k].toFixed(7);
+  worker.postMessage({ type: 'build', id: ++buildId, area, params: { ...params }, nx, ny });
+  setStatus('Working…');
+  saveHash();
+}
+
+worker.onmessage = ({ data }) => {
+  if (data.type === 'exported') return finishExport(data.mesh);
+  if (data.id !== buildId) return;
+  if (data.type === 'status') setStatus(data.text);
+  else if (data.type === 'error') { setStatus(data.text, true); if (pendingExport) pendingExport = null; }
+  else if (data.type === 'built') {
+    lastBuild = data;
+    showParts(data.parts);
+    showStats(data.stats);
+    setStatus(`${data.stats.levels} contours · ${data.stats.triangles.toLocaleString()} triangles · ${data.stats.buildMs} ms`);
+  }
+};
+
+function setStatus(text, error = false) {
+  const el = $('status');
+  el.textContent = text;
+  el.classList.toggle('error', error);
+}
+
+// ------------------------------------------------------------------ stats
+function showStats(s) {
+  const el = $('stats');
+  el.hidden = false;
+  const ve = s.exaggeration;
+  el.innerHTML = `<h2>Model</h2>
+    <dl>
+      <dt>Elevation</dt><dd>${Math.round(s.min)}–${Math.round(s.max)} m</dd>
+      <dt>Contours</dt><dd>${s.levels} (${s.levelsM[0] ?? '–'}–${s.levelsM.at(-1) ?? '–'} m)</dd>
+      <dt>Relief</dt><dd>${s.relief.toFixed(1)} mm</dd>
+      <dt>Scale</dt><dd>1:${Math.round(s.scale).toLocaleString()}</dd>
+      ${params.style !== 'lines' ? `<dt>Vertical</dt><dd>${ve.toFixed(1)}× exaggerated</dd>` : ''}
+    </dl>
+    ${s.tooTall ? '<div class="warn">Terrain is taller than the bowl. Raise the bowl height or lower the step height.</div>' : ''}
+    ${s.colourChanges.length ? `<p>Filament-change heights (mm), one per terrace:</p>
+      <div class="chips">${s.colourChanges.map((z) => `<span>${z}</span>`).join('')}</div>` : ''}`;
+}
+
+// ------------------------------------------------------------------ 3D preview
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--view-bg').trim());
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8170, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(-120, -80, 200);
+scene.add(sun);
+const group = new THREE.Group();
+scene.add(group);
+
+const HYPSO = [[0, '#5d8a55'], [0.3, '#9bb067'], [0.55, '#d6c487'], [0.8, '#b98a5e'], [1, '#efe7d8']].map(([t, c]) => [t, new THREE.Color(c)]);
+function hypso(t) {
+  for (let i = 1; i < HYPSO.length; i++)
+    if (t <= HYPSO[i][0]) {
+      const [t0, c0] = HYPSO[i - 1], [t1, c1] = HYPSO[i];
+      return c0.clone().lerp(c1, (t - t0) / (t1 - t0));
+    }
+  return HYPSO.at(-1)[1].clone();
+}
+
+let framedFor = '';
+function showParts(parts) {
+  for (const m of group.children) { m.geometry.dispose(); m.material.dispose(); }
+  group.clear();
+  const levels = lastBuild?.stats.levels || 1;
+  for (const part of parts) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
+    g.setIndex(new THREE.BufferAttribute(part.indices, 1));
+    const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, metalness: 0 });
+    if (part.kind === 'terrain') {
+      const P = part.positions, col = new Float32Array(P.length);
+      for (let i = 0; i < P.length; i += 3) {
+        const band = Math.round((P[i + 2] - params.base) / params.step);
+        hypso(Math.min(1, band / levels)).toArray(col, i);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      mat.vertexColors = true;
+    } else mat.color.set(part.kind === 'lines' ? '#4a3426' : '#d9d3c7');
+    group.add(new THREE.Mesh(g, mat));
+  }
+  const key = [params.width, params.depth, params.bowl, params.height].join();
+  if (key !== framedFor) {
+    framedFor = key;
+    autoFit = true;
+  }
+  if (autoFit) fitCamera();
+}
+
+let autoFit = true; // follow pane size until the user orbits
+controls.addEventListener('start', () => { autoFit = false; });
+canvas.addEventListener('dblclick', () => { autoFit = true; fitCamera(); });
+
+function fitCamera() {
+  const size = Math.max(params.width, params.depth) * 1.5;
+  const vfov = (camera.fov * Math.PI) / 180;
+  const dist = size / 2 / Math.tan(vfov / 2) / Math.min(1, camera.aspect);
+  controls.target.set(0, 0, params.bowl ? params.height * 0.3 : 2);
+  camera.position.set(0, -dist * 0.72, dist * 0.7);
+}
+
+function resize() {
+  const { clientWidth: w, clientHeight: h } = canvas.parentElement;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  if (autoFit) fitCamera();
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+// ------------------------------------------------------------------ export
+const slug = () => $('name').value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'contour-map';
+document.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('click', () => {
+  if (!lastBuild) return;
+  const fmt = b.dataset.export;
+  if (fmt === 'scad') {
+    const area = currentArea();
+    const text = toSCAD(params, lastBuild.stats.dem, area, $('name').value.trim() || 'Contour map');
+    return download(text, `${slug()}.scad`, 'text/plain');
+  }
+  pendingExport = fmt;
+  setStatus('Preparing download…');
+  worker.postMessage({ type: 'export', id: buildId });
+}));
+function finishExport(mesh) {
+  const fmt = pendingExport;
+  pendingExport = null;
+  if (fmt === 'stl') download(toSTL(mesh), `${slug()}.stl`, 'model/stl');
+  else if (fmt === '3mf') download(to3MF(mesh, $('name').value.trim() || 'Contour map'), `${slug()}.3mf`, 'model/3mf');
+  setStatus(`Downloaded ${slug()}.${fmt} · ${(mesh.indices.length / 3).toLocaleString()} triangles`);
+}
+
+renderControls();
+layoutFrame();
+scheduleBuild();
