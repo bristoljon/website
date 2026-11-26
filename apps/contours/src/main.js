@@ -23,15 +23,16 @@ const SCHEMA = [
     { key: 'smoothing', label: 'Smoothing', unit: 'mm', min: 0, max: 2, step: 0.1, def: 0.5, hint: 'Rounds jaggies and drops slivers thinner than twice this' },
     { key: 'grid', label: 'Detail', unit: 'samples', min: 60, max: 320, step: 10, def: 180 },
     { key: 'seaClamp', type: 'check', label: 'Flatten below sea level', def: true },
+    { key: 'coastline', type: 'check', label: 'Coastline as a contour', def: true, show: (p) => p.seaClamp, hint: 'Land starts one step above the sea. Turn off if the sea shows stray islands (noise in the elevation data near some coasts).' },
   ] },
   { group: 'Colour', items: [
     { key: 'colour', type: 'seg', def: 'tint', visual: true, options: [['tint', 'Height tint'], ['single', 'One colour'], ['bands', 'Filament bands']] },
     { key: 'mono', type: 'color', label: 'Colour', def: '#e9e3d6', visual: true, show: (p) => p.colour === 'single' },
     { key: 'bands', label: 'Number of colours', min: 2, max: 4, step: 1, def: 3, visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' },
-    { key: 'c1', type: 'color', label: 'Colour 1 (base)', def: '#5d8a55', visual: true, show: (p) => p.colour === 'bands' },
-    { key: 'c2', type: 'color', label: 'Colour 2', def: '#d2bd84', visual: true, show: (p) => p.colour === 'bands' },
-    { key: 'c3', type: 'color', label: 'Colour 3', def: '#8b5a3c', visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' && p.bands >= 3 },
-    { key: 'c4', type: 'color', label: 'Colour 4', def: '#f2ede4', visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' && p.bands >= 4 },
+    { key: 'c1', type: 'color', label: 'Colour 1 (sea / floor)', def: '#7fa6b8', visual: true, show: (p) => p.colour === 'bands' },
+    { key: 'c2', type: 'color', label: 'Colour 2', def: '#5d8a55', visual: true, show: (p) => p.colour === 'bands' },
+    { key: 'c3', type: 'color', label: 'Colour 3', def: '#d2bd84', visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' && p.bands >= 3 },
+    { key: 'c4', type: 'color', label: 'Colour 4', def: '#8b5a3c', visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' && p.bands >= 4 },
   ] },
   { group: 'Bowl', items: [
     { key: 'bowl', type: 'check', label: 'Make it a catch-all bowl', def: false },
@@ -94,7 +95,8 @@ function renderControls() {
         el.querySelector('input').addEventListener('input', (e) => update(f.key, e.target.value));
       } else if (f.type === 'check') {
         el.className = 'field check';
-        el.innerHTML = `<input type="checkbox" id="f-${f.key}" ${params[f.key] ? 'checked' : ''}><label class="name" for="f-${f.key}">${f.label}</label>`;
+        el.innerHTML = `<input type="checkbox" id="f-${f.key}" ${params[f.key] ? 'checked' : ''}><label class="name" for="f-${f.key}">${f.label}</label>
+          ${f.hint ? `<span class="hint">${f.hint}</span>` : ''}`;
         el.querySelector('input').addEventListener('change', (e) => update(f.key, e.target.checked));
       } else {
         el.className = 'field';
@@ -283,7 +285,7 @@ function showStats(s) {
   el.innerHTML = `<h2>Model</h2>
     <dl>
       <dt>Elevation</dt><dd>${Math.round(s.min)}–${Math.round(s.max)} m</dd>
-      <dt>Contours</dt><dd>${s.levels} (${s.levelsM[0] ?? '–'}–${s.levelsM.at(-1) ?? '–'} m)</dd>
+      <dt>Contours</dt><dd>${s.levels} (${s.coast ? 'coast, ' : ''}${s.levelsM[s.coast ? 1 : 0] ?? '–'}–${s.levelsM.at(-1) ?? '–'} m)</dd>
       <dt>Relief</dt><dd>${s.relief.toFixed(1)} mm</dd>
       <dt>Scale</dt><dd>1:${Math.round(s.scale).toLocaleString()}</dd>
       ${params.style !== 'lines' ? `<dt>Vertical</dt><dd>${ve.toFixed(1)}× exaggerated</dd>` : ''}
@@ -305,11 +307,15 @@ function filamentChanges(s) {
     <div class="chips">${s.colourChanges.map((z) => `<span>${z}</span>`).join('')}</div>` : '';
 }
 
-/** Heights (mm) where each filament band after the first starts. */
+/**
+ * Heights (mm) where each filament band after the first starts. Colour 1 is the base: the sea,
+ * or the floor below the first contour. The terraces are split evenly between the other colours.
+ */
 function bandChanges(levels) {
   if (params.style === 'lines') return [params.base]; // lines in colour 2 on a colour 1 base
-  const n = Math.min(params.bands, levels);
-  const out = [];
+  const n = Math.min(params.bands - 1, levels); // colours available for terraces
+  if (n < 1) return [];
+  const out = [params.base];
   for (let b = 1; b < n; b++) out.push(params.base + Math.round((b * levels) / n) * params.step);
   return out;
 }

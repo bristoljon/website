@@ -6,6 +6,8 @@ import { levelRings, contourLevels } from './contours.js';
 
 const ready = Module({ locateFile: () => wasmUrl }).then((w) => { w.setup(); return w; });
 
+const COAST_M = 0.5; // land this far above sea level counts as land for the coastline contour
+
 let latest = 0;
 let demCache = { key: '', data: null };
 let live = [];      // every wasm object from the last build (freed on the next build)
@@ -99,6 +101,10 @@ function build(wasm, terrain, area, p) {
     max = Math.max(0, max);
   }
   const levels = contourLevels(min, max, p.interval);
+  // With sea in the area, the coastline is the first contour: the sea is the base and all land
+  // stands at least one step above it, rather than land below the first interval sitting at sea level.
+  const coast = p.seaClamp && p.coastline && terrain.min < 0 && max > COAST_M && !(levels[0] <= COAST_M);
+  if (coast) levels.unshift(COAST_M);
   const s = p.smoothing;
 
   const terraces = [], lines = [];
@@ -147,7 +153,7 @@ function build(wasm, terrain, area, p) {
   return {
     parts,
     stats: {
-      levels: levels.length, levelsM: levels, min, max, relief, scale,
+      levels: levels.length, levelsM: levels, coast, min, max, relief, scale,
       exaggeration: (p.step * area.widthM) / (p.interval * mapW),
       triangles: parts.reduce((n, q) => n + q.indices.length / 3, 0),
       tooTall: bowl && p.base + relief > p.height - 1,
