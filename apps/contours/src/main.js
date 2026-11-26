@@ -4,6 +4,7 @@ import L from 'leaflet';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { download, toSTL, to3MF, toSCAD } from './export.js';
+import { BAMBU } from './bambu-colours.js';
 
 // ------------------------------------------------------------------ parameters
 const SCHEMA = [
@@ -91,8 +92,20 @@ function renderControls() {
         el.addEventListener('change', (e) => update(f.key, e.target.value));
       } else if (f.type === 'color') {
         el.className = 'field colour';
-        el.innerHTML = `<label class="name" for="f-${f.key}">${f.label}</label><input type="color" id="f-${f.key}" value="${params[f.key]}">`;
-        el.querySelector('input').addEventListener('input', (e) => update(f.key, e.target.value));
+        el.innerHTML = `<label class="name" for="f-${f.key}">${f.label}</label>
+          <span class="colour-inputs">
+            <input type="color" id="f-${f.key}" value="${params[f.key]}">
+            <button type="button" class="bambu-btn" aria-haspopup="dialog" aria-expanded="false">Bambu</button>
+          </span>
+          <span class="hint filament"></span>`;
+        const input = el.querySelector('input');
+        input.addEventListener('input', (e) => { update(f.key, e.target.value); showFilamentName(el, f.key); });
+        el.querySelector('.bambu-btn').addEventListener('click', (e) => openBambuPicker(e.currentTarget, f.key, (hex) => {
+          input.value = hex;
+          update(f.key, hex);
+          showFilamentName(el, f.key);
+        }));
+        showFilamentName(el, f.key);
       } else if (f.type === 'check') {
         el.className = 'field check';
         el.innerHTML = `<input type="checkbox" id="f-${f.key}" ${params[f.key] ? 'checked' : ''}><label class="name" for="f-${f.key}">${f.label}</label>
@@ -115,6 +128,59 @@ function renderControls() {
   }
   applyVisibility();
 }
+// ------------------------------------------------------------------ Bambu filament palette
+const BAMBU_BY_HEX = new Map();
+for (const g of BAMBU) for (const [name, hex] of g.colours) if (!BAMBU_BY_HEX.has(hex)) BAMBU_BY_HEX.set(hex, `${name} · ${g.type}`);
+function showFilamentName(el, key) {
+  el.querySelector('.filament').textContent = BAMBU_BY_HEX.get(params[key].toLowerCase()) ?? '';
+}
+
+let bambuType = 'PLA Basic';
+let picker = null;
+function closeBambuPicker() {
+  if (!picker) return;
+  picker.anchor.setAttribute('aria-expanded', 'false');
+  picker.el.remove();
+  document.removeEventListener('pointerdown', picker.outside, true);
+  document.removeEventListener('keydown', picker.esc, true);
+  picker = null;
+}
+function openBambuPicker(anchor, key, onPick) {
+  const reopen = picker?.anchor === anchor;
+  closeBambuPicker();
+  if (reopen) return;
+  const el = document.createElement('div');
+  el.className = 'bambu-picker';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Bambu Lab filament colours');
+  const swatch = (hexes) => hexes.length > 1 ? `linear-gradient(135deg, ${hexes.join(', ')})` : hexes[0];
+  const render = () => {
+    const group = BAMBU.find((g) => g.type === bambuType) ?? BAMBU[0];
+    el.innerHTML = `<select aria-label="Filament material">${BAMBU.map((g) =>
+        `<option ${g.type === group.type ? 'selected' : ''}>${g.type}</option>`).join('')}</select>
+      <div class="swatches">${group.colours.map(([name, ...hexes]) =>
+        `<button type="button" title="${name}" aria-label="${name}" data-hex="${hexes[0]}"
+          class="${hexes[0] === params[key].toLowerCase() ? 'on' : ''}" style="background:${swatch(hexes)}"></button>`).join('')}</div>
+      <div class="swatch-name" aria-live="polite">${group.colours.length} colours</div>`;
+    el.querySelector('select').addEventListener('change', (e) => { bambuType = e.target.value; render(); });
+    const nameEl = el.querySelector('.swatch-name');
+    el.querySelectorAll('.swatches button').forEach((b) => {
+      b.addEventListener('mouseenter', () => { nameEl.textContent = b.title; });
+      b.addEventListener('focus', () => { nameEl.textContent = b.title; });
+      b.addEventListener('click', () => { onPick(b.dataset.hex); closeBambuPicker(); anchor.focus(); });
+    });
+  };
+  render();
+  anchor.closest('.field').append(el);
+  anchor.setAttribute('aria-expanded', 'true');
+  const outside = (e) => { if (!el.contains(e.target) && e.target !== anchor) closeBambuPicker(); };
+  const esc = (e) => { if (e.key === 'Escape') { closeBambuPicker(); anchor.focus(); } };
+  document.addEventListener('pointerdown', outside, true);
+  document.addEventListener('keydown', esc, true);
+  picker = { el, anchor, outside, esc };
+  (el.querySelector('.swatches button.on') ?? el.querySelector('select')).focus();
+}
+
 function applyVisibility() {
   for (const f of FIELDS)
     document.querySelector(`[data-key="${f.key}"]`).hidden = f.show ? !f.show(params) : false;
@@ -301,7 +367,10 @@ function filamentChanges(s) {
     if (!changes.length) return '';
     const cols = [params.c1, params.c2, params.c3, params.c4];
     return `<p>Add a filament change in your slicer at each height (mm):</p>
-      <div class="chips">${changes.map((z, i) => `<span><i class="swatch" style="background:${cols[i + 1]}"></i>${z.toFixed(2)}</span>`).join('')}</div>`;
+      <div class="chips">${changes.map((z, i) => {
+        const name = BAMBU_BY_HEX.get(cols[i + 1].toLowerCase())?.split(' · ')[0];
+        return `<span><i class="swatch" style="background:${cols[i + 1]}"></i>${z.toFixed(2)}${name ? ` → ${name}` : ''}</span>`;
+      }).join('')}</div>`;
   }
   return s.colourChanges.length ? `<p>Filament-change heights (mm), one per terrace:</p>
     <div class="chips">${s.colourChanges.map((z) => `<span>${z}</span>`).join('')}</div>` : '';
