@@ -27,8 +27,12 @@ const SCHEMA = [
     { key: 'coastline', type: 'check', label: 'Coastline as a contour', def: true, show: (p) => p.seaClamp, hint: 'Land starts one step above the sea. Turn off if the sea shows stray islands (noise in the elevation data near some coasts).' },
   ] },
   { group: 'Colour', items: [
-    { key: 'colour', type: 'seg', def: 'tint', visual: true, options: [['tint', 'Height tint'], ['single', 'One colour'], ['bands', 'Filament bands']] },
-    { key: 'mono', type: 'color', label: 'Colour', def: '#e9e3d6', visual: true, show: (p) => p.colour === 'single' },
+    { key: 'colour', type: 'seg', def: 'tint', visual: true, options: [['tint', 'Height tint'], ['single', 'One colour'], ['bands', 'Filament bands'], ['highlight', 'One contour']] },
+    { key: 'mono', type: 'color', label: 'Colour', def: '#cbc6b8', visual: true, show: (p) => p.colour === 'single' || p.colour === 'highlight' },
+    { key: 'hlElev', type: 'level', label: 'Contour', def: 0, visual: true, show: (p) => p.colour === 'highlight' && p.style !== 'lines' },
+    { key: 'hl', type: 'color', label: 'Highlight colour', def: '#ff6a13', visual: true, show: (p) => p.colour === 'highlight' && p.style !== 'lines' },
+    { key: 'hlThick', label: 'Highlight thickness', unit: 'mm', min: 0.2, max: 4, step: 0.2, def: 0.8, visual: true, show: (p) => p.colour === 'highlight' && p.style !== 'lines',
+      hint: 'At the full step height the whole terrace changes colour. Thinner colours just a stripe along the contour’s edge.' },
     { key: 'bands', label: 'Number of colours', min: 2, max: 4, step: 1, def: 3, visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' },
     { key: 'c1', type: 'color', label: 'Colour 1 (sea / floor)', def: '#7fa6b8', visual: true, show: (p) => p.colour === 'bands' },
     { key: 'c2', type: 'color', label: 'Colour 2', def: '#5d8a55', visual: true, show: (p) => p.colour === 'bands' },
@@ -90,6 +94,17 @@ function renderControls() {
         el.innerHTML = `<div class="seg" role="radiogroup">${f.options.map(([v, l]) =>
           `<label><input type="radio" name="${f.key}" value="${v}" ${params[f.key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
         el.addEventListener('change', (e) => update(f.key, e.target.value));
+      } else if (f.type === 'level') {
+        // a slider over the built model's contour heights; the value kept is the height in metres
+        el.className = 'field';
+        el.innerHTML = `<label class="name" for="f-${f.key}">${f.label}</label><output>–</output>
+          <input type="range" id="f-${f.key}" min="0" max="0" step="1" value="0">`;
+        el.querySelector('input').addEventListener('input', (e) => {
+          const m = lastBuild?.stats.levelsM[+e.target.value];
+          if (m === undefined) return;
+          el.querySelector('output').textContent = levelLabel(lastBuild.stats, +e.target.value);
+          update(f.key, m);
+        });
       } else if (f.type === 'color') {
         el.className = 'field colour';
         el.innerHTML = `<label class="name" for="f-${f.key}">${f.label}</label>
@@ -331,6 +346,7 @@ worker.onmessage = ({ data }) => {
   else if (data.type === 'error') { setStatus(data.text, true); if (pendingExport) pendingExport = null; }
   else if (data.type === 'built') {
     lastBuild = data;
+    syncLevelControl(data.stats);
     showParts(data.parts);
     showStats(data.stats);
     setStatus(`${data.stats.levels} contours · ${data.stats.triangles.toLocaleString()} triangles · ${data.stats.buildMs} ms`);
@@ -360,17 +376,25 @@ function showStats(s) {
     ${filamentChanges(s)}`;
 }
 
+const filamentName = (hex) => BAMBU_BY_HEX.get(hex.toLowerCase())?.split(' · ')[0];
+const changeChip = (z, hex, prefix = '', fallback = hex) =>
+  `<span><i class="swatch" style="background:${hex}"></i>${z.toFixed(2)} → ${prefix}${filamentName(hex) ?? fallback}</span>`;
+
 function filamentChanges(s) {
   if (params.colour === 'single') return '';
+  if (params.colour === 'highlight') {
+    if (params.style === 'lines') return '<p>One contour needs terraces: in Lines style every contour prints at the same height.</p>';
+    const hz = highlightZ(s);
+    if (!hz) return '';
+    return `<p>Change filament at these heights (mm):</p>
+      <div class="chips">${changeChip(hz[0], params.hl)}${changeChip(hz[1], params.mono, 'back to ', 'main colour')}</div>`;
+  }
   if (params.colour === 'bands') {
     const changes = bandChanges(s.levels);
     if (!changes.length) return '';
     const cols = [params.c1, params.c2, params.c3, params.c4];
     return `<p>Add a filament change in your slicer at each height (mm):</p>
-      <div class="chips">${changes.map((z, i) => {
-        const name = BAMBU_BY_HEX.get(cols[i + 1].toLowerCase())?.split(' · ')[0];
-        return `<span><i class="swatch" style="background:${cols[i + 1]}"></i>${z.toFixed(2)}${name ? ` → ${name}` : ''}</span>`;
-      }).join('')}</div>`;
+      <div class="chips">${changes.map((z, i) => changeChip(z, cols[i + 1])).join('')}</div>`;
   }
   return s.colourChanges.length ? `<p>Filament-change heights (mm), one per terrace:</p>
     <div class="chips">${s.colourChanges.map((z) => `<span>${z}</span>`).join('')}</div>` : '';
@@ -380,6 +404,35 @@ function filamentChanges(s) {
  * Heights (mm) where each filament band after the first starts. Colour 1 is the base: the sea,
  * or the floor below the first contour. The terraces are split evenly between the other colours.
  */
+/** [start, end] heights (mm) of the highlighted contour's layers. */
+function highlightZ(s) {
+  const k = s.levelsM.indexOf(params.hlElev);
+  if (k < 0) return null;
+  const z0 = params.base + k * params.step;
+  return [z0, z0 + Math.min(params.hlThick, params.step)];
+}
+
+const levelLabel = (s, k) => (s.coast && k === 0 ? 'Coastline' : `${s.levelsM[k]} m`);
+
+/** Point the contour slider at the built model's levels, snapping the chosen height to one. */
+function syncLevelControl(s) {
+  const el = document.querySelector('[data-key="hlElev"]');
+  const input = el.querySelector('input');
+  if (!s.levels) { input.max = 0; el.querySelector('output').textContent = '–'; return; }
+  let k = s.levelsM.indexOf(params.hlElev);
+  if (k < 0) {
+    // nearest level to the previous choice, or the middle contour the first time
+    k = params.hlElev
+      ? s.levelsM.reduce((best, m, i) => (Math.abs(m - params.hlElev) < Math.abs(s.levelsM[best] - params.hlElev) ? i : best), 0)
+      : Math.floor(s.levels / 2);
+    params.hlElev = s.levelsM[k];
+    saveHash();
+  }
+  input.max = s.levels - 1;
+  input.value = k;
+  el.querySelector('output').textContent = levelLabel(s, k);
+}
+
 function bandChanges(levels) {
   if (params.style === 'lines') return [params.base]; // lines in colour 2 on a colour 1 base
   const n = Math.min(params.bands - 1, levels); // colours available for terraces
@@ -446,9 +499,15 @@ function applyColours() {
   const u = colourUniforms;
   if (params.colour === 'tint') { u.uMode.value = 0; return; }
   u.uMode.value = 1;
-  const z = params.colour === 'bands' && lastBuild ? bandChanges(lastBuild.stats.levels) : [];
+  let z = [], cols = [params.mono];
+  if (params.colour === 'bands') {
+    z = lastBuild ? bandChanges(lastBuild.stats.levels) : [];
+    cols = [params.c1, params.c2, params.c3, params.c4];
+  } else if (params.colour === 'highlight' && params.style !== 'lines' && lastBuild) {
+    z = highlightZ(lastBuild.stats) ?? [];
+    cols = [params.mono, params.hl, params.mono, params.mono];
+  }
   u.uZ.value.set(z[0] ?? 1e9, z[1] ?? 1e9, z[2] ?? 1e9);
-  const cols = params.colour === 'single' ? [params.mono] : [params.c1, params.c2, params.c3, params.c4];
   u.uC.value.forEach((c, i) => c.set(cols[i] ?? cols[0]));
 }
 
