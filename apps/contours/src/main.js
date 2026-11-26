@@ -24,6 +24,15 @@ const SCHEMA = [
     { key: 'grid', label: 'Detail', unit: 'samples', min: 60, max: 320, step: 10, def: 180 },
     { key: 'seaClamp', type: 'check', label: 'Flatten below sea level', def: true },
   ] },
+  { group: 'Colour', items: [
+    { key: 'colour', type: 'seg', def: 'tint', visual: true, options: [['tint', 'Height tint'], ['single', 'One colour'], ['bands', 'Filament bands']] },
+    { key: 'mono', type: 'color', label: 'Colour', def: '#e9e3d6', visual: true, show: (p) => p.colour === 'single' },
+    { key: 'bands', label: 'Number of colours', min: 2, max: 4, step: 1, def: 3, visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' },
+    { key: 'c1', type: 'color', label: 'Colour 1 (base)', def: '#5d8a55', visual: true, show: (p) => p.colour === 'bands' },
+    { key: 'c2', type: 'color', label: 'Colour 2', def: '#d2bd84', visual: true, show: (p) => p.colour === 'bands' },
+    { key: 'c3', type: 'color', label: 'Colour 3', def: '#8b5a3c', visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' && p.bands >= 3 },
+    { key: 'c4', type: 'color', label: 'Colour 4', def: '#f2ede4', visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' && p.bands >= 4 },
+  ] },
   { group: 'Bowl', items: [
     { key: 'bowl', type: 'check', label: 'Make it a catch-all bowl', def: false },
     { key: 'height', label: 'Bowl height', unit: 'mm', min: 10, max: 100, step: 1, def: 30, show: (p) => p.bowl },
@@ -41,7 +50,7 @@ const params = { ...DEFAULTS };
 for (const f of FIELDS) {
   if (!hash.has(f.key)) continue;
   const v = hash.get(f.key);
-  params[f.key] = f.type === 'check' ? v === '1' : f.type === 'seg' ? v : +v;
+  params[f.key] = f.type === 'check' ? v === '1' : f.type === 'seg' || f.type === 'color' ? v : +v;
 }
 const view = {
   lat: +(hash.get('lat') ?? DEFAULT_VIEW.lat),
@@ -79,6 +88,10 @@ function renderControls() {
         el.innerHTML = `<div class="seg" role="radiogroup">${f.options.map(([v, l]) =>
           `<label><input type="radio" name="${f.key}" value="${v}" ${params[f.key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
         el.addEventListener('change', (e) => update(f.key, e.target.value));
+      } else if (f.type === 'color') {
+        el.className = 'field colour';
+        el.innerHTML = `<label class="name" for="f-${f.key}">${f.label}</label><input type="color" id="f-${f.key}" value="${params[f.key]}">`;
+        el.querySelector('input').addEventListener('input', (e) => update(f.key, e.target.value));
       } else if (f.type === 'check') {
         el.className = 'field check';
         el.innerHTML = `<input type="checkbox" id="f-${f.key}" ${params[f.key] ? 'checked' : ''}><label class="name" for="f-${f.key}">${f.label}</label>`;
@@ -104,9 +117,17 @@ function applyVisibility() {
   for (const f of FIELDS)
     document.querySelector(`[data-key="${f.key}"]`).hidden = f.show ? !f.show(params) : false;
 }
+const VISUAL = new Set(FIELDS.filter((f) => f.visual).map((f) => f.key));
 function update(key, value) {
   params[key] = value;
   applyVisibility();
+  if (VISUAL.has(key) && lastBuild) {
+    // colours only: no rebuild
+    applyColours();
+    showStats(lastBuild.stats);
+    saveHash();
+    return;
+  }
   layoutFrame();
   scheduleBuild();
 }
@@ -268,8 +289,29 @@ function showStats(s) {
       ${params.style !== 'lines' ? `<dt>Vertical</dt><dd>${ve.toFixed(1)}× exaggerated</dd>` : ''}
     </dl>
     ${s.tooTall ? '<div class="warn">Terrain is taller than the bowl. Raise the bowl height or lower the step height.</div>' : ''}
-    ${s.colourChanges.length ? `<p>Filament-change heights (mm), one per terrace:</p>
-      <div class="chips">${s.colourChanges.map((z) => `<span>${z}</span>`).join('')}</div>` : ''}`;
+    ${filamentChanges(s)}`;
+}
+
+function filamentChanges(s) {
+  if (params.colour === 'single') return '';
+  if (params.colour === 'bands') {
+    const changes = bandChanges(s.levels);
+    if (!changes.length) return '';
+    const cols = [params.c1, params.c2, params.c3, params.c4];
+    return `<p>Add a filament change in your slicer at each height (mm):</p>
+      <div class="chips">${changes.map((z, i) => `<span><i class="swatch" style="background:${cols[i + 1]}"></i>${z.toFixed(2)}</span>`).join('')}</div>`;
+  }
+  return s.colourChanges.length ? `<p>Filament-change heights (mm), one per terrace:</p>
+    <div class="chips">${s.colourChanges.map((z) => `<span>${z}</span>`).join('')}</div>` : '';
+}
+
+/** Heights (mm) where each filament band after the first starts. */
+function bandChanges(levels) {
+  if (params.style === 'lines') return [params.base]; // lines in colour 2 on a colour 1 base
+  const n = Math.min(params.bands, levels);
+  const out = [];
+  for (let b = 1; b < n; b++) out.push(params.base + Math.round((b * levels) / n) * params.step);
+  return out;
 }
 
 // ------------------------------------------------------------------ 3D preview
@@ -299,6 +341,42 @@ function hypso(t) {
   return HYPSO.at(-1)[1].clone();
 }
 
+// Single colour and filament bands colour by height in the shader, like a filament change:
+// every layer above a change height, walls and base included, takes the new colour.
+const colourUniforms = {
+  uMode: { value: 0 },
+  uZ: { value: new THREE.Vector3(1e9, 1e9, 1e9) },
+  uC: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()] },
+};
+function zColourMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, metalness: 0 });
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, colourUniforms);
+    shader.vertexShader = 'varying float vZ;\n' + shader.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\n  vZ = (modelMatrix * vec4(transformed, 1.0)).z;');
+    shader.fragmentShader = 'varying float vZ;\nuniform int uMode;\nuniform vec3 uZ;\nuniform vec3 uC[4];\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  if (uMode == 1) {
+    // a top face sitting exactly on a change height belongs to the layer below it
+    vec3 c = uC[0];
+    if (vZ > uZ.x + 0.001) c = uC[1];
+    if (vZ > uZ.y + 0.001) c = uC[2];
+    if (vZ > uZ.z + 0.001) c = uC[3];
+    diffuseColor.rgb = c;
+  }`);
+  };
+  return mat;
+}
+function applyColours() {
+  const u = colourUniforms;
+  if (params.colour === 'tint') { u.uMode.value = 0; return; }
+  u.uMode.value = 1;
+  const z = params.colour === 'bands' && lastBuild ? bandChanges(lastBuild.stats.levels) : [];
+  u.uZ.value.set(z[0] ?? 1e9, z[1] ?? 1e9, z[2] ?? 1e9);
+  const cols = params.colour === 'single' ? [params.mono] : [params.c1, params.c2, params.c3, params.c4];
+  u.uC.value.forEach((c, i) => c.set(cols[i] ?? cols[0]));
+}
+
 let framedFor = '';
 function showParts(parts) {
   for (const m of group.children) { m.geometry.dispose(); m.material.dispose(); }
@@ -308,7 +386,7 @@ function showParts(parts) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
     g.setIndex(new THREE.BufferAttribute(part.indices, 1));
-    const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, metalness: 0 });
+    const mat = zColourMaterial();
     if (part.kind === 'terrain') {
       const P = part.positions, col = new Float32Array(P.length);
       for (let i = 0; i < P.length; i += 3) {
@@ -320,6 +398,7 @@ function showParts(parts) {
     } else mat.color.set(part.kind === 'lines' ? '#4a3426' : '#d9d3c7');
     group.add(new THREE.Mesh(g, mat));
   }
+  applyColours();
   const key = [params.width, params.depth, params.bowl, params.height].join();
   if (key !== framedFor) {
     framedFor = key;

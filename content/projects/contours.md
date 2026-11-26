@@ -40,7 +40,9 @@ So we moved the whole thing into the browser. You pick the area on a map, the mo
 -   **Style:** stacked terraces, raised contour lines on a flat base, or lines on top of terraces.
 -   **Make it a catch-all bowl** adds walls around the map, with a slight outward flare.
 
-The panel shows the elevation range, the relief in millimetres and how exaggerated the vertical scale is. It also lists the heights where each terrace starts. Add a filament change at those heights in Bambu Studio and every band of height prints in its own colour.
+-   **Colour** changes how the preview looks: a height tint, one colour of your choice, or filament bands. For bands, pick two to four colours. The terraces are split evenly between them, and the preview shows exactly what a filament change prints, walls included.
+
+The panel shows the elevation range, the relief in millimetres and how exaggerated the vertical scale is. It also lists the heights for each filament change. Add a filament change at each of those heights in Bambu Studio and the bands print in their own colours.
 
 **Download** a 3MF (best for Bambu Studio and most slicers), an STL, or an OpenSCAD file with the terrain baked in. The OpenSCAD file has customizer settings, so it also works in MakerWorld's Parametric Model Maker. The address bar keeps your settings, so a link brings back the same model.
 
@@ -52,7 +54,7 @@ The panel shows the elevation range, the relief in millimetres and how exaggerat
 -   **Elevation:** [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), which store heights as RGB values in PNG tiles and allow browsers to fetch them directly. The tiles are decoded byte for byte (not through a canvas, which can shift colours) and sampled in Web Mercator, so the grid lines up exactly with the frame on the map. The tile zoom is picked to suit the area and the detail setting.
 -   **Contours:** marching squares over the height grid. The crossings are stitched into closed rings, with outer edges anticlockwise and holes clockwise, and the grid is padded so anything touching the edge closes along it.
 -   **Solids:** [Manifold](https://github.com/elalish/manifold), compiled to WebAssembly. Each contour becomes a 2D cross-section, smoothed with an open-then-close offset that rounds off the stair-steps of the grid and drops slivers too thin to print. It's then clipped to the outline and extruded onto the layer below. Manifold guarantees a watertight solid, which is what slicers want.
--   **Preview:** three.js, with each terrace tinted by height from green valleys to pale tops.
+-   **Preview:** three.js. The single-colour and filament-band modes colour each pixel by its height in a small shader patch, so changing colours never rebuilds the model.
 -   **Exports:** 3MF is written by hand and zipped with fflate. It keeps the mesh's exact topology, which STL can't. The OpenSCAD export fills a customizer template with your settings and the height grid.
 -   **Map:** Leaflet with OpenTopoMap tiles, and Nominatim for place search.
 
