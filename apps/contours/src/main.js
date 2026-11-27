@@ -11,7 +11,7 @@ const SCHEMA = [
   { group: 'Shape', items: [
     { key: 'shape', type: 'seg', def: 'rounded', options: [['rounded', 'Rounded'], ['rect', 'Square'], ['circle', 'Circle'], ['hex', 'Hexagon']] },
     { key: 'width', label: 'Width', unit: 'mm', min: 40, max: 256, step: 1, def: 140 },
-    { key: 'depth', label: 'Depth', unit: 'mm', min: 40, max: 256, step: 1, def: 140 },
+    { key: 'depth', label: 'Depth', unit: 'mm', min: 40, max: 256, step: 1, def: 140, show: (p) => p.shape === 'rounded' || p.shape === 'rect' },
     { key: 'corner', label: 'Corner radius', unit: 'mm', min: 0, max: 60, step: 1, def: 16, show: (p) => p.shape === 'rounded' || p.shape === 'hex' },
     { key: 'base', label: 'Base thickness', unit: 'mm', min: 0.6, max: 6, step: 0.2, def: 1.6 },
   ] },
@@ -60,6 +60,16 @@ for (const f of FIELDS) {
   const v = hash.get(f.key);
   params[f.key] = f.type === 'check' ? v === '1'
     : f.type === 'seg' || f.type === 'color' || (f.type === 'level' && v === 'none') ? v : +v;
+}
+fitShape();
+
+/**
+ * Circles and hexagons stay regular: a circle's depth is its diameter, and a hexagon's is set by
+ * its width (corner to corner). Only squares and rectangles use the Depth slider.
+ */
+function fitShape() {
+  if (params.shape === 'circle') params.depth = params.width;
+  else if (params.shape === 'hex') params.depth = Math.round(params.width * Math.sqrt(3) / 2 * 10) / 10;
 }
 const view = {
   lat: +(hash.get('lat') ?? DEFAULT_VIEW.lat),
@@ -202,10 +212,18 @@ function openBambuPicker(anchor, key, onPick) {
 function applyVisibility() {
   for (const f of FIELDS)
     document.querySelector(`[data-key="${f.key}"]`).hidden = f.show ? !f.show(params) : false;
+  document.querySelector('[data-key="width"] .name').textContent =
+    params.shape === 'circle' ? 'Diameter' : params.shape === 'hex' ? 'Width (corner to corner)' : 'Width';
 }
 const VISUAL = new Set(FIELDS.filter((f) => f.visual).map((f) => f.key));
 function update(key, value) {
   params[key] = value;
+  if (key === 'shape' || key === 'width') {
+    fitShape();
+    const depth = document.querySelector('[data-key="depth"]');
+    depth.querySelector('input').value = params.depth;
+    depth.querySelector('output').textContent = fmt(FIELDS.find((f) => f.key === 'depth'), params.depth);
+  }
   applyVisibility();
   if (VISUAL.has(key) && lastBuild) {
     // colours only: no rebuild
@@ -652,3 +670,8 @@ function finishExport(bands) {
 renderControls();
 layoutFrame();
 scheduleBuild();
+
+// Installable app: the service worker only exists in the built site.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
