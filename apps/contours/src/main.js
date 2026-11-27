@@ -4,6 +4,7 @@ import L from 'leaflet';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { download, toSTL, to3MF, toSCAD } from './export.js';
+import { initPrompts } from './prompts.js';
 import { BAMBU } from './bambu-colours.js';
 
 // ------------------------------------------------------------------ parameters
@@ -54,6 +55,7 @@ const DEFAULT_VIEW = { lat: 51.745, lon: -2.215, zoom: 12 };
 
 // state from URL hash
 const hash = new URLSearchParams(location.hash.slice(1));
+let pendingFit = true; // see fitToLink
 const params = { ...DEFAULTS };
 for (const f of FIELDS) {
   if (!hash.has(f.key)) continue;
@@ -80,11 +82,16 @@ const $ = (id) => document.getElementById(id);
 if (hash.has('name')) $('name').value = hash.get('name');
 
 function saveHash() {
+  if (pendingFit) return; // keep the incoming link until the map has been fitted to it
   const h = new URLSearchParams();
-  const c = map.getCenter();
+  // lat/lon is the centre of the frame and span its width in metres, so a link frames the same
+  // area on any screen (the frame's size in pixels depends on the window)
+  const a = currentArea();
+  const c = a ? map.containerPointToLatLng([frameRect.x + frameRect.w / 2, frameRect.y + frameRect.h / 2]) : map.getCenter();
   h.set('lat', c.lat.toFixed(5));
   h.set('lon', c.lng.toFixed(5));
   h.set('z', map.getZoom().toFixed(2));
+  if (a) h.set('span', Math.round(a.widthM));
   for (const f of FIELDS)
     if (params[f.key] !== f.def) h.set(f.key, f.type === 'check' ? (params[f.key] ? '1' : '0') : params[f.key]);
   h.set('name', $('name').value);
@@ -253,6 +260,22 @@ const mapDims = () => params.bowl
   : [params.width, params.depth];
 
 let frameRect = null;
+// On load, put the frame (not the map) on the saved centre and, for links with a span, zoom so
+// the frame covers that width. Runs once, when the map first has a size.
+function fitToLink() {
+  pendingFit = false;
+  const span = +hash.get('span');
+  const snap = map.options.zoomSnap;
+  map.options.zoomSnap = 0;
+  if (span > 0) {
+    const z = Math.log2((frameRect.w * 156543.03392 * Math.cos((view.lat * Math.PI) / 180)) / span);
+    map.setView([view.lat, view.lon], Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), z)), { animate: false });
+  }
+  const target = map.latLngToContainerPoint([view.lat, view.lon]);
+  map.panBy([target.x - (frameRect.x + frameRect.w / 2), target.y - (frameRect.y + frameRect.h / 2)], { animate: false });
+  map.options.zoomSnap = snap;
+  saveHash();
+}
 function layoutFrame() {
   const pane = map.getContainer();
   const W = pane.clientWidth, H = pane.clientHeight;
@@ -278,6 +301,7 @@ function layoutFrame() {
   const svg = $('frame');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = `<path class="dim" d="M0,0H${W}V${H}H0Z ${shape}"/><path class="edge" d="${shape}"/>`;
+  if (pendingFit && fw >= 20 && fh >= 20) fitToLink();
   updateFrameLabel();
 }
 
@@ -667,9 +691,29 @@ function finishExport(bands) {
   setStatus(`Downloaded ${slug()}.${fmt} · ${tris} triangles`);
 }
 
+// Share: the address holds every setting, so the link rebuilds this exact model. Phones get
+// the share sheet (WhatsApp, Messages…); elsewhere the link goes on the clipboard.
+$('share').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  saveHash();
+  const url = location.href;
+  const title = `${$('name').value.trim() || 'Contour map'} · Contour Maker`;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ title, url }); return; } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    btn.textContent = 'Link copied';
+    setTimeout(() => { btn.textContent = 'Share link'; }, 2000);
+  } catch {
+    prompt('Copy this link:', url);
+  }
+});
+
 renderControls();
 layoutFrame();
 scheduleBuild();
+initPrompts();
 
 // Installable app: the service worker only exists in the built site.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

@@ -33,6 +33,31 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   .views { order: -1; grid-template-rows: 60vh 60vh; }
   .panel { border-right: 0; padding: 16px; }
 }
+/* Phone on its side: settings, map and model in three columns, filling the screen. */
+@media (orientation: landscape) and (max-height: 560px) {
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  .app { grid-template-columns: 250px 1fr; grid-template-rows: minmax(0, 1fr); height: 100vh; height: 100dvh; }
+  .views { order: 0; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); }
+  .panel { border-right: 1px solid var(--line); padding: 12px 12px 20px; }
+  .preview-pane { border-top: 0; border-left: 1px solid var(--line); }
+}
+
+/* Mobile tips (src/prompts.js) */
+.tips {
+  position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 1000;
+  display: grid; gap: 6px; max-width: 520px; margin: 0 auto;
+}
+.tip {
+  display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 12px; border-radius: 10px;
+  background: var(--ink); color: #fff; font-size: 13px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25);
+}
+.tip svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tip-icon { display: flex; flex: none; }
+.tip-icon svg { width: 22px; height: 22px; }
+.tip-text { flex: 1; }
+.tip-text svg { width: 16px; height: 16px; vertical-align: -3px; }
+.tip-action { flex: none; padding: 5px 12px; }
+.tip-close { flex: none; background: none; border: 0; color: inherit; font-size: 22px; line-height: 1; padding: 2px 8px; opacity: .8; }
 
 .brand h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
 .brand p { margin: 2px 0 14px; color: var(--muted); }
@@ -103,6 +128,7 @@ button:disabled { opacity: .5; cursor: progress; }
 
 .downloads { display: flex; gap: 6px; }
 .downloads button { flex: 1; }
+.share { display: block; width: 100%; margin-top: 6px; }
 .credits { margin-top: 18px; color: var(--muted); font-size: 12px; }
 .credits a { color: inherit; }
 
