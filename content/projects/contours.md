@@ -19,6 +19,10 @@ links:
   - label: Make one
     url: /projects/contours/
 updates:
+  - date: 2026-11-27
+    type: update
+    title: Colours come with the 3MF
+    body: Multi-colour downloads now open in Bambu Studio with each band already on its own filament, so there are no filament changes to add by hand.
   - date: 2026-11-26
     type: new
     title: Contour Maker arrives
@@ -42,7 +46,7 @@ So we moved the whole thing into the browser. You pick the area on a map, the mo
 
 -   **Colour** changes how the preview looks: a height tint, one colour of your choice, or filament bands. For bands, pick two to four colours. Colour 1 is the sea or the bowl floor, the terraces are split evenly between the rest, and the preview shows exactly what a filament change prints, walls included. Near the sea, the coastline becomes the first contour, so the land stands one step proud of the water. For a two-colour print, **One contour** picks out a single contour in a second colour: swap filament at the start of that step and swap back at the end, either for the whole terrace or just a stripe along its edge. It can also colour the sea or floor, for a blue sea with everything else in one colour, plus a highlighted contour if you like. Every colour can be picked from Bambu Lab's official filament range, from PLA Basic to Silk and Matte, and the filament-change list names the filament for each change.
 
-The panel shows the elevation range, the relief in millimetres and how exaggerated the vertical scale is. It also lists the heights for each filament change. Add a filament change at each of those heights in Bambu Studio and the bands print in their own colours.
+The panel shows the elevation range, the relief in millimetres and how exaggerated the vertical scale is. It also lists the heights for each filament change. You don't need to add those changes by hand: in a multi-colour plan, the 3MF splits the model at each change and puts every band on its own filament. Open it in Bambu Studio, set filament 1, 2 and so on to the colours listed, and slice.
 
 **Download** a 3MF (best for Bambu Studio and most slicers), an STL, or an OpenSCAD file with the terrain baked in. The OpenSCAD file has customizer settings, so it also works in MakerWorld's Parametric Model Maker. The address bar keeps your settings, so a link brings back the same model.
 
@@ -55,7 +59,7 @@ The panel shows the elevation range, the relief in millimetres and how exaggerat
 -   **Contours:** marching squares over the height grid. The crossings are stitched into closed rings, with outer edges anticlockwise and holes clockwise, and the grid is padded so anything touching the edge closes along it.
 -   **Solids:** [Manifold](https://github.com/elalish/manifold), compiled to WebAssembly. Each contour becomes a 2D cross-section, smoothed with an open-then-close offset that rounds off the stair-steps of the grid and drops slivers too thin to print. It's then clipped to the outline and extruded onto the layer below. Manifold guarantees a watertight solid, which is what slicers want.
 -   **Preview:** three.js. The single-colour and filament-band modes colour each pixel by its height in a small shader patch, so changing colours never rebuilds the model.
--   **Exports:** 3MF is written by hand and zipped with fflate. It keeps the mesh's exact topology, which STL can't. The OpenSCAD export fills a customizer template with your settings and the height grid.
+-   **Exports:** 3MF is written by hand and zipped with fflate. It keeps the mesh's exact topology, which STL can't. For a multi-colour plan, Manifold splits the solid at each filament change, and each band becomes a part of one object. A `model_settings.config` file, the format Bambu Studio uses for its own projects, gives each part its filament. Bambu Studio and Orca Slicer read it even from a 3MF made elsewhere, without needing a full project and its printer settings. The OpenSCAD export fills a customizer template with your settings and the height grid.
 -   **Filament colours:** Bambu Lab's palette of 342 colours across 48 materials, generated from the colour list that ships with Bambu Studio.
 -   **Map:** Leaflet with OpenTopoMap tiles, and Nominatim for place search.
 

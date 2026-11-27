@@ -35,9 +35,21 @@ self.onmessage = async ({ data: msg }) => {
     } else if (msg.type === 'export') {
       const wasm = await ready;
       const solid = wasm.Manifold.union(lastParts.filter(Boolean));
-      const mesh = toMesh(solid);
+      // Cut at each filament change (ascending z) so every colour band is its own part.
+      const bands = [];
+      let rest = solid;
+      (msg.cuts || []).forEach((z, i) => {
+        const [above, below] = rest.splitByPlane([0, 0, 1], z);
+        if (rest !== solid) rest.delete();
+        if (!below.isEmpty()) bands.push({ band: i, mesh: toMesh(below) });
+        below.delete();
+        rest = above;
+      });
+      if (!rest.isEmpty()) bands.push({ band: (msg.cuts || []).length, mesh: toMesh(rest) });
+      if (rest !== solid) rest.delete();
       solid.delete();
-      self.postMessage({ id: msg.id, type: 'exported', mesh }, [mesh.positions.buffer, mesh.indices.buffer]);
+      self.postMessage({ id: msg.id, type: 'exported', bands },
+        bands.flatMap((b) => [b.mesh.positions.buffer, b.mesh.indices.buffer]));
     }
   } catch (err) {
     console.error(err);

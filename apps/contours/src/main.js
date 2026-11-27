@@ -343,7 +343,7 @@ function requestBuild() {
 }
 
 worker.onmessage = ({ data }) => {
-  if (data.type === 'exported') return finishExport(data.mesh);
+  if (data.type === 'exported') return finishExport(data.bands);
   if (data.id !== buildId) return;
   if (data.type === 'status') setStatus(data.text);
   else if (data.type === 'error') { setStatus(data.text, true); if (pendingExport) pendingExport = null; }
@@ -603,16 +603,50 @@ document.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('cl
     const text = toSCAD(params, lastBuild.stats.dem, builtArea, $('name').value.trim() || 'Contour map');
     return download(text, `${slug()}.scad`, 'text/plain');
   }
-  pendingExport = fmt;
+  pendingExport = { fmt, bands: fmt === '3mf' ? filamentBands(lastBuild.stats) : null };
   setStatus('Preparing download…');
-  worker.postMessage({ type: 'export', id: buildId });
+  worker.postMessage({ type: 'export', id: buildId, cuts: pendingExport.bands?.cuts ?? [] });
 }));
-function finishExport(mesh) {
-  const fmt = pendingExport;
+
+/**
+ * For a two-or-more colour plan: the heights to cut the model at, and the filament each band
+ * between them prints in (1-based, numbered by first appearance from the bottom up).
+ */
+function filamentBands(s) {
+  if (params.colour !== 'bands' && params.colour !== 'highlight') return null;
+  const plan = colourPlan(s), changes = planChanges(plan);
+  if (!changes.length) return null;
+  const hexes = [plan.cols[0], ...changes.map((c) => c.hex)];
+  const order = [...new Set(hexes)];
+  const zs = [0, ...changes.map((c) => c.z)];
+  const fmt = (z) => +z.toFixed(2);
+  return {
+    cuts: changes.map((c) => c.z),
+    bands: hexes.map((hex, i) => {
+      const filament = order.indexOf(hex) + 1;
+      const span = i < changes.length ? `${fmt(zs[i])}–${fmt(zs[i + 1])} mm` : `from ${fmt(zs[i])} mm`;
+      return { filament, hex, name: `Filament ${filament} · ${filamentName(hex) ?? hex} · ${span}` };
+    }),
+    filaments: order,
+  };
+}
+
+function finishExport(bands) {
+  const { fmt, bands: plan } = pendingExport;
   pendingExport = null;
-  if (fmt === 'stl') download(toSTL(mesh), `${slug()}.stl`, 'model/stl');
-  else if (fmt === '3mf') download(to3MF(mesh, $('name').value.trim() || 'Contour map'), `${slug()}.3mf`, 'model/3mf');
-  setStatus(`Downloaded ${slug()}.${fmt} · ${(mesh.indices.length / 3).toLocaleString()} triangles`);
+  const title = $('name').value.trim() || 'Contour map';
+  const tris = bands.reduce((n, b) => n + b.mesh.indices.length / 3, 0).toLocaleString();
+  if (fmt === 'stl') download(toSTL(bands[0].mesh), `${slug()}.stl`, 'model/stl');
+  else if (fmt === '3mf') {
+    const parts = bands.map((b) => ({ mesh: b.mesh, ...(plan ? plan.bands[b.band] : { name: title, filament: 1 }) }));
+    download(to3MF(parts, title), `${slug()}.3mf`, 'model/3mf');
+    if (plan && parts.length > 1) {
+      const used = [...new Set(parts.map((p) => p.filament))].sort();
+      const list = used.map((f) => `${f} ${filamentName(plan.filaments[f - 1]) ?? plan.filaments[f - 1]}`).join(', ');
+      return setStatus(`Downloaded ${slug()}.3mf · ${parts.length} parts on filaments ${list} · ${tris} triangles`);
+    }
+  }
+  setStatus(`Downloaded ${slug()}.${fmt} · ${tris} triangles`);
 }
 
 renderControls();

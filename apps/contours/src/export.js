@@ -26,24 +26,60 @@ export function toSTL({ positions: P, indices: I }) {
   return buf;
 }
 
-export function to3MF({ positions: P, indices: I }, title) {
+const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+
+function meshXML({ positions: P, indices: I }) {
   const f = (v) => +v.toFixed(4);
   const verts = [], tris = [];
   for (let i = 0; i < P.length; i += 3) verts.push(`<vertex x="${f(P[i])}" y="${f(P[i + 1])}" z="${f(P[i + 2])}"/>`);
   for (let i = 0; i < I.length; i += 3) tris.push(`<triangle v1="${I[i]}" v2="${I[i + 1]}" v3="${I[i + 2]}"/>`);
-  const esc = (s) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+  return `<mesh><vertices>${verts.join('')}</vertices><triangles>${tris.join('')}</triangles></mesh>`;
+}
+
+/**
+ * 3MF of one object. With several parts ({mesh, name, filament}) the object is built from
+ * components, one per part, and Metadata/model_settings.config gives each part its filament.
+ * Bambu Studio (and Orca) read that file even from a non-Bambu 3MF, so each colour band lands on
+ * its own filament with no manual colour changes.
+ */
+export function to3MF(parts, title) {
+  const id = parts.length + 1; // the object; parts are 1..n
+  const resources = parts.length === 1
+    ? `<object id="1" type="model" name="${esc(title)}">${meshXML(parts[0].mesh)}</object>`
+    : parts.map((p, i) => `<object id="${i + 1}" type="model" name="${esc(p.name)}">${meshXML(p.mesh)}</object>`).join('\n')
+      + `\n<object id="${id}" type="model" name="${esc(title)}"><components>`
+      + parts.map((_, i) => `<component objectid="${i + 1}"/>`).join('') + '</components></object>';
   const model = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
 <metadata name="Title">${esc(title)}</metadata>
 <metadata name="Application">Contour Maker</metadata>
-<resources><object id="1" type="model" name="${esc(title)}"><mesh><vertices>${verts.join('')}</vertices><triangles>${tris.join('')}</triangles></mesh></object></resources>
-<build><item objectid="1"/></build>
+<resources>
+${resources}
+</resources>
+<build><item objectid="${parts.length === 1 ? 1 : id}"/></build>
 </model>`;
-  return zipSync({
-    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
+  const files = {
+    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="text/xml"/></Types>'),
     '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
     '3D/3dmodel.model': strToU8(model),
-  }, { level: 6 });
+  };
+  if (parts.length > 1) {
+    const identity = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1';
+    files['Metadata/model_settings.config'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="${id}">
+    <metadata key="name" value="${esc(title)}"/>
+    <metadata key="extruder" value="${parts[0].filament}"/>
+${parts.map((p, i) => `    <part id="${i + 1}" subtype="normal_part">
+      <metadata key="name" value="${esc(p.name)}"/>
+      <metadata key="matrix" value="${identity}"/>
+      <metadata key="extruder" value="${p.filament}"/>
+    </part>`).join('\n')}
+  </object>
+</config>
+`);
+  }
+  return zipSync(files, { level: 6 });
 }
 
 /** OpenSCAD file with the terrain baked in and the customizer defaults set to the current params. */
