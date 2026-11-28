@@ -2,8 +2,8 @@
 // deploy precaches exactly its own hashed assets and drops the previous build's cache.
 // The page itself is network-first (new deploys show straight away, the cache covers offline);
 // everything else in scope is cache-first. Map and elevation tiles always come from the network.
-const VERSION = 'b224692200';
-const FILES = ["assets/__vite-browser-external-B6MZKZCH.js","assets/index-P5sXqqiO.js","assets/index-esixChY0.css","assets/manifold-B_yLhOkb.wasm","assets/worker-DH1x0436.js","manifest.webmanifest","icon-192.png","icon-512.png","icon-maskable-512.png","apple-touch-icon.png"];
+const VERSION = '93d0e939c9';
+const FILES = ["assets/__vite-browser-external-B6MZKZCH.js","assets/index-7qaeD2cD.js","assets/index-BtOyX-Qe.css","assets/manifold-B_yLhOkb.wasm","assets/worker-DH1x0436.js","manifest.webmanifest","icon-192.png","icon-512.png","icon-maskable-512.png","apple-touch-icon.png"];
 const CACHE = `contours-${VERSION}`;
 const base = self.registration.scope;
 

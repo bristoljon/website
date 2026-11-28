@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { download, toSTL, to3MF, toSCAD } from './export.js';
 import { initPrompts } from './prompts.js';
 import { BAMBU } from './bambu-colours.js';
+import { SCHEMES, MAX_COLOURS, applyScheme, stepIndices, colourChanges, readColour, writeColour, resolveLegacy } from './colouring.js';
 
 // ------------------------------------------------------------------ parameters
 const SCHEMA = [
@@ -27,21 +28,7 @@ const SCHEMA = [
     { key: 'seaClamp', type: 'check', label: 'Flatten below sea level', def: true },
     { key: 'coastline', type: 'check', label: 'Coastline as a contour', def: true, show: (p) => p.seaClamp, hint: 'Land starts one step above the sea. Turn off if the sea shows stray islands (noise in the elevation data near some coasts).' },
   ] },
-  { group: 'Colour', items: [
-    { key: 'colour', type: 'seg', def: 'tint', visual: true, options: [['tint', 'Height tint'], ['single', 'One colour'], ['bands', 'Filament bands'], ['highlight', 'One contour']] },
-    { key: 'mono', type: 'color', label: 'Colour', def: '#cbc6b8', visual: true, show: (p) => p.colour === 'single' || p.colour === 'highlight' },
-    { key: 'hlElev', type: 'level', label: 'Contour', def: 0, visual: true, show: (p) => p.colour === 'highlight' && p.style !== 'lines' },
-    { key: 'hl', type: 'color', label: 'Highlight colour', def: '#ff6a13', visual: true, show: (p) => p.colour === 'highlight' && p.style !== 'lines' && p.hlElev !== 'none' },
-    { key: 'hlThick', label: 'Highlight thickness', unit: 'mm', min: 0.2, max: 4, step: 0.2, def: 0.8, visual: true, show: (p) => p.colour === 'highlight' && p.style !== 'lines' && p.hlElev !== 'none',
-      hint: 'At the full step height the whole terrace changes colour. Thinner colours just a stripe along the contour’s edge.' },
-    { key: 'seaOn', type: 'check', label: 'Colour the sea / floor', def: false, visual: true, show: (p) => p.colour === 'highlight' },
-    { key: 'sea', type: 'color', label: 'Sea / floor colour', def: '#0086d6', visual: true, show: (p) => p.colour === 'highlight' && p.seaOn },
-    { key: 'bands', label: 'Number of colours', min: 2, max: 4, step: 1, def: 3, visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' },
-    { key: 'c1', type: 'color', label: 'Colour 1 (sea / floor)', def: '#7fa6b8', visual: true, show: (p) => p.colour === 'bands' },
-    { key: 'c2', type: 'color', label: 'Colour 2', def: '#5d8a55', visual: true, show: (p) => p.colour === 'bands' },
-    { key: 'c3', type: 'color', label: 'Colour 3', def: '#d2bd84', visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' && p.bands >= 3 },
-    { key: 'c4', type: 'color', label: 'Colour 4', def: '#8b5a3c', visual: true, show: (p) => p.colour === 'bands' && p.style !== 'lines' && p.bands >= 4 },
-  ] },
+  { group: 'Colour', custom: true },
   { group: 'Bowl', items: [
     { key: 'bowl', type: 'check', label: 'Make it a catch-all bowl', def: false },
     { key: 'height', label: 'Bowl height', unit: 'mm', min: 10, max: 100, step: 1, def: 30, show: (p) => p.bowl },
@@ -49,7 +36,7 @@ const SCHEMA = [
     { key: 'flare', label: 'Flare', unit: '×', min: 1, max: 1.3, step: 0.01, def: 1.06, show: (p) => p.bowl },
   ] },
 ];
-const FIELDS = SCHEMA.flatMap((g) => g.items);
+const FIELDS = SCHEMA.flatMap((g) => g.items ?? []);
 const DEFAULTS = Object.fromEntries(FIELDS.map((f) => [f.key, f.def]));
 const DEFAULT_VIEW = { lat: 51.745, lon: -2.215, zoom: 12 };
 
@@ -61,8 +48,9 @@ for (const f of FIELDS) {
   if (!hash.has(f.key)) continue;
   const v = hash.get(f.key);
   params[f.key] = f.type === 'check' ? v === '1'
-    : f.type === 'seg' || f.type === 'color' || (f.type === 'level' && v === 'none') ? v : +v;
+    : f.type === 'seg' ? v : +v;
 }
+const colour = readColour(hash);
 fitShape();
 
 /**
@@ -94,6 +82,7 @@ function saveHash() {
   if (a) h.set('span', Math.round(a.widthM));
   for (const f of FIELDS)
     if (params[f.key] !== f.def) h.set(f.key, f.type === 'check' ? (params[f.key] ? '1' : '0') : params[f.key]);
+  writeColour(colour, h);
   h.set('name', $('name').value);
   history.replaceState(null, '', '#' + h.toString());
 }
@@ -106,6 +95,7 @@ function renderControls() {
     const sec = document.createElement('section');
     sec.className = 'group';
     sec.innerHTML = `<h2>${g.group}</h2>`;
+    if (g.custom) { renderColourGroup(sec); root.append(sec); continue; }
     for (const f of g.items) {
       const el = document.createElement('div');
       el.dataset.key = f.key;
@@ -114,33 +104,6 @@ function renderControls() {
         el.innerHTML = `<div class="seg" role="radiogroup">${f.options.map(([v, l]) =>
           `<label><input type="radio" name="${f.key}" value="${v}" ${params[f.key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
         el.addEventListener('change', (e) => update(f.key, e.target.value));
-      } else if (f.type === 'level') {
-        // a slider over the built model's contour heights; the value kept is the height in metres
-        el.className = 'field';
-        el.innerHTML = `<label class="name" for="f-${f.key}">${f.label}</label><output>–</output>
-          <input type="range" id="f-${f.key}" min="0" max="0" step="1" value="0">`;
-        el.querySelector('input').addEventListener('input', (e) => {
-          if (!lastBuild) return;
-          const k = +e.target.value - 1; // stop 0 is "None"
-          el.querySelector('output').textContent = k < 0 ? 'None' : levelLabel(lastBuild.stats, k);
-          update(f.key, k < 0 ? 'none' : lastBuild.stats.levelsM[k]);
-        });
-      } else if (f.type === 'color') {
-        el.className = 'field colour';
-        el.innerHTML = `<label class="name" for="f-${f.key}">${f.label}</label>
-          <span class="colour-inputs">
-            <input type="color" id="f-${f.key}" value="${params[f.key]}">
-            <button type="button" class="bambu-btn" aria-haspopup="dialog" aria-expanded="false">Bambu</button>
-          </span>
-          <span class="hint filament"></span>`;
-        const input = el.querySelector('input');
-        input.addEventListener('input', (e) => { update(f.key, e.target.value); showFilamentName(el, f.key); });
-        el.querySelector('.bambu-btn').addEventListener('click', (e) => openBambuPicker(e.currentTarget, f.key, (hex) => {
-          input.value = hex;
-          update(f.key, hex);
-          showFilamentName(el, f.key);
-        }));
-        showFilamentName(el, f.key);
       } else if (f.type === 'check') {
         el.className = 'field check';
         el.innerHTML = `<input type="checkbox" id="f-${f.key}" ${params[f.key] ? 'checked' : ''}><label class="name" for="f-${f.key}">${f.label}</label>
@@ -166,10 +129,6 @@ function renderControls() {
 // ------------------------------------------------------------------ Bambu filament palette
 const BAMBU_BY_HEX = new Map();
 for (const g of BAMBU) for (const [name, hex] of g.colours) if (!BAMBU_BY_HEX.has(hex)) BAMBU_BY_HEX.set(hex, `${name} · ${g.type}`);
-function showFilamentName(el, key) {
-  el.querySelector('.filament').textContent = BAMBU_BY_HEX.get(params[key].toLowerCase()) ?? '';
-}
-
 let bambuType = 'PLA Basic';
 let picker = null;
 function closeBambuPicker() {
@@ -180,7 +139,7 @@ function closeBambuPicker() {
   document.removeEventListener('keydown', picker.esc, true);
   picker = null;
 }
-function openBambuPicker(anchor, key, onPick) {
+function openBambuPicker(anchor, current, onPick) {
   const reopen = picker?.anchor === anchor;
   closeBambuPicker();
   if (reopen) return;
@@ -195,7 +154,7 @@ function openBambuPicker(anchor, key, onPick) {
         `<option ${g.type === group.type ? 'selected' : ''}>${g.type}</option>`).join('')}</select>
       <div class="swatches">${group.colours.map(([name, ...hexes]) =>
         `<button type="button" title="${name}" aria-label="${name}" data-hex="${hexes[0]}"
-          class="${hexes[0] === params[key].toLowerCase() ? 'on' : ''}" style="background:${swatch(hexes)}"></button>`).join('')}</div>
+          class="${hexes[0] === current.toLowerCase() ? 'on' : ''}" style="background:${swatch(hexes)}"></button>`).join('')}</div>
       <div class="swatch-name" aria-live="polite">${group.colours.length} colours</div>`;
     el.querySelector('select').addEventListener('change', (e) => { bambuType = e.target.value; render(); });
     const nameEl = el.querySelector('.swatch-name');
@@ -222,7 +181,6 @@ function applyVisibility() {
   document.querySelector('[data-key="width"] .name').textContent =
     params.shape === 'circle' ? 'Diameter' : params.shape === 'hex' ? 'Width (corner to corner)' : 'Width';
 }
-const VISUAL = new Set(FIELDS.filter((f) => f.visual).map((f) => f.key));
 function update(key, value) {
   params[key] = value;
   if (key === 'shape' || key === 'width') {
@@ -232,13 +190,6 @@ function update(key, value) {
     depth.querySelector('output').textContent = fmt(FIELDS.find((f) => f.key === 'depth'), params.depth);
   }
   applyVisibility();
-  if (VISUAL.has(key) && lastBuild) {
-    // colours only: no rebuild
-    applyColours();
-    showStats(lastBuild.stats);
-    saveHash();
-    return;
-  }
   layoutFrame();
   scheduleBuild();
 }
@@ -391,7 +342,8 @@ worker.onmessage = ({ data }) => {
   else if (data.type === 'error') { setStatus(data.text, true); if (pendingExport) pendingExport = null; }
   else if (data.type === 'built') {
     lastBuild = data;
-    syncLevelControl(data.stats);
+    if (resolveLegacy(colour, data.stats.levelsM)) saveHash();
+    refreshColourUI();
     showParts(data.parts);
     showStats(data.stats);
     setStatus(`${data.stats.levels} contours · ${data.stats.triangles.toLocaleString()} triangles · ${data.stats.buildMs} ms`);
@@ -418,108 +370,191 @@ function showStats(s) {
       ${params.style !== 'lines' ? `<dt>Vertical</dt><dd>${ve.toFixed(1)}× exaggerated</dd>` : ''}
     </dl>
     ${s.tooTall ? '<div class="warn">Terrain is taller than the bowl. Raise the bowl height or lower the step height.</div>' : ''}
-    ${filamentChanges(s)}`;
+    ${changeList(s)}`;
 }
 
 const filamentName = (hex) => BAMBU_BY_HEX.get(hex.toLowerCase())?.split(' · ')[0];
-const changeChip = (z, hex, prefix = '', fallback = hex) =>
-  `<span><i class="swatch" style="background:${hex}"></i>${z.toFixed(2)} → ${prefix}${filamentName(hex) ?? fallback}</span>`;
 
-/**
- * The colour plan for the single-colour, band and one-contour modes: ascending heights (mm) where
- * the filament changes, and the colour below the first change then after each one (cols has one
- * more entry than zs). The shader and the filament-change list both use it.
- */
-function colourPlan(s) {
-  if (params.colour === 'bands') return { zs: bandChanges(s.levels), cols: [params.c1, params.c2, params.c3, params.c4] };
-  if (params.colour !== 'highlight') return { zs: [], cols: [params.mono] };
-  const zs = [], cols = [params.seaOn ? params.sea : params.mono];
-  if (params.seaOn) { zs.push(params.base); cols.push(params.mono); }
-  const hz = highlightZ(s);
-  if (hz) { zs.push(hz[0], hz[1]); cols.push(params.hl, params.mono); }
-  return { zs, cols };
+// ------------------------------------------------------------------ colour by step
+// Step 0 is the base, step k the k-th terrace (in Lines style, step 1 is all the lines).
+// See colouring.js for the schemes and how a colouring is stored in the link.
+let brush = 0; // palette index that tapping a step paints with
+const NEW_COLOURS = ['#ff6a13', '#0078bf', '#cbc6b8', '#68724d', '#ae835b', '#de4343', '#f7d959', '#000000', '#ffffff'];
+
+const stepCount = (s) => (params.style === 'lines' ? 2 : s.levels + 1);
+const topOf = (k) => (params.style === 'lines' ? params.base : params.base + k * params.step);
+/** Palette index of each step of the built model. */
+function currentSteps(s) {
+  const n = stepCount(s);
+  if (colour.scheme === 'highlight' && (colour.hl < 1 || colour.hl >= n)) colour.hl = Math.max(1, Math.floor(n / 2));
+  return stepIndices(colour, n);
 }
+const colourName = (i) => filamentName(colour.pal[i]) ?? colour.pal[i];
 
-/** The plan as a list of changes, merging changes at the same height and skipping no-ops. */
-function planChanges({ zs, cols }) {
-  const out = [];
-  let cur = cols[0];
-  zs.forEach((z, i) => {
-    const next = cols[i + 1];
-    if (out.length && Math.abs(out.at(-1).z - z) < 1e-6) out.at(-1).hex = next;
-    else if (next !== cur) out.push({ z, hex: next });
-    cur = next;
+function renderColourGroup(sec) {
+  sec.insertAdjacentHTML('beforeend', `
+    <div class="field">
+      <div class="seg" role="radiogroup" aria-label="Colour scheme">${SCHEMES.map((sc) =>
+        `<label><input type="radio" name="scheme" value="${sc.id}"><span>${sc.label}</span></label>`).join('')}</div>
+      <span class="hint" id="schemeHint"></span>
+    </div>
+    <div class="field" id="everyField">
+      <label class="name" for="f-every">Stripe width</label><output></output>
+      <input type="range" id="f-every" min="1" max="6" step="1">
+    </div>
+    <div class="field" id="hlField">
+      <label class="name" for="f-hl">Highlighted step</label><output></output>
+      <input type="range" id="f-hl" min="1" max="1" step="1">
+    </div>
+    <div class="field palette-field">
+      <span class="name">Colours</span>
+      <div class="palette" id="palette"></div>
+      <div class="pal-edit">
+        <span class="pal-label" id="palLabel"></span>
+        <span class="colour-inputs">
+          <input type="color" id="palInput" aria-label="Colour">
+          <button type="button" class="bambu-btn" id="palBambu" aria-haspopup="dialog" aria-expanded="false">Bambu</button>
+          <button type="button" id="palRemove">Remove</button>
+        </span>
+        <span class="hint filament" id="palName"></span>
+      </div>
+    </div>
+    <div class="field strip-field">
+      <span class="name">Steps</span>
+      <span class="hint">Tap or drag down the colours to paint steps with the selected colour.</span>
+      <div class="strip" id="strip"><p class="hint">Steps appear once the model is built.</p></div>
+      <div class="strip-summary" id="stripSummary"></div>
+    </div>`);
+
+  sec.querySelector('.seg').addEventListener('change', (e) => {
+    applyScheme(colour, e.target.value);
+    if (colour.scheme === 'custom' && !colour.steps && lastBuild) colour.steps = digits(currentSteps(lastBuild.stats));
+    brush = Math.min(brush, colour.pal.length - 1);
+    colourChanged();
   });
-  return out.filter((c, i) => c.hex !== (i ? out[i - 1].hex : cols[0]));
+  const every = sec.querySelector('#f-every');
+  every.addEventListener('input', () => { colour.every = +every.value; colourChanged(); });
+  const hl = sec.querySelector('#f-hl');
+  hl.addEventListener('input', () => { colour.hl = +hl.value; colourChanged(); });
+
+  sec.querySelector('#palette').addEventListener('click', (e) => {
+    const chip = e.target.closest('button');
+    if (!chip) return;
+    if (chip.dataset.add !== undefined) {
+      const hex = NEW_COLOURS.find((c) => !colour.pal.includes(c)) ?? '#808080';
+      colour.pal.push(hex);
+      brush = colour.pal.length - 1;
+      colourChanged();
+    } else { brush = +chip.dataset.i; refreshColourUI(); }
+  });
+  const input = sec.querySelector('#palInput');
+  input.addEventListener('input', () => { colour.pal[brush] = input.value.toLowerCase(); colourChanged(); });
+  sec.querySelector('#palBambu').addEventListener('click', (e) => openBambuPicker(e.currentTarget, colour.pal[brush], (hex) => {
+    colour.pal[brush] = hex.toLowerCase();
+    colourChanged();
+  }));
+  sec.querySelector('#palRemove').addEventListener('click', () => {
+    if (colour.pal.length < 2) return;
+    // steps in the removed colour take the one before it; later colours move down a number
+    colour.steps = [...colour.steps].map((d) => { const i = +d - 1; return i < brush ? d : String(Math.max(1, i)); }).join('');
+    colour.pal.splice(brush, 1);
+    brush = Math.max(0, brush - 1);
+    colourChanged();
+  });
+
+  const strip = sec.querySelector('#strip');
+  let painting = false;
+  const paintAt = (x, y) => {
+    const row = document.elementFromPoint(x, y)?.closest('.step');
+    if (row && strip.contains(row)) paintStep(+row.dataset.k);
+  };
+  // dragging starts on a colour bar (labels scroll the list on touch); a tap anywhere on a row paints it
+  strip.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.step i')) return;
+    e.preventDefault();
+    painting = true;
+    strip.setPointerCapture(e.pointerId);
+    paintAt(e.clientX, e.clientY);
+  });
+  strip.addEventListener('pointermove', (e) => { if (painting) paintAt(e.clientX, e.clientY); });
+  for (const t of ['pointerup', 'pointercancel']) strip.addEventListener(t, () => { painting = false; });
+  strip.addEventListener('click', (e) => { const row = e.target.closest('.step'); if (row) paintStep(+row.dataset.k); });
 }
 
-function filamentChanges(s) {
-  if (params.colour === 'single') return '';
-  if (params.colour === 'bands' || params.colour === 'highlight') {
-    const note = params.colour === 'highlight' && params.style === 'lines' && params.hlElev !== 'none'
-      ? '<p>A single contour needs terraces: in Lines style every contour prints at the same height.</p>' : '';
-    const plan = colourPlan(s), changes = planChanges(plan);
-    if (!changes.length) return note;
-    const fallback = (hex) => params.colour === 'bands'
-      ? `colour ${plan.cols.indexOf(hex) + 1}`
-      : hex === params.hl ? 'highlight' : hex === params.sea ? 'sea colour' : 'main colour';
-    const seen = new Set([plan.cols[0]]);
-    const chips = changes.map(({ z, hex }) => {
-      const chip = changeChip(z, hex, seen.has(hex) ? 'back to ' : '', fallback(hex));
-      seen.add(hex);
-      return chip;
-    });
-    return `${note}<p>Change filament at these heights (mm):</p><div class="chips">${chips.join('')}</div>`;
+const digits = (idx) => idx.map((i) => i + 1).join('');
+
+function paintStep(k) {
+  if (!lastBuild) return;
+  const idx = currentSteps(lastBuild.stats);
+  if (idx[k] === brush) return;
+  idx[k] = brush;
+  colour.scheme = 'custom';
+  colour.steps = digits(idx);
+  colourChanged();
+}
+
+function colourChanged() {
+  refreshColourUI();
+  applyColours();
+  if (lastBuild) showStats(lastBuild.stats);
+  saveHash();
+}
+
+function refreshColourUI() {
+  const sec = $('strip')?.closest('.group');
+  if (!sec) return;
+  for (const r of sec.querySelectorAll('input[name="scheme"]')) r.checked = r.value === colour.scheme;
+  $('schemeHint').textContent = SCHEMES.find((sc) => sc.id === colour.scheme).hint;
+
+  $('everyField').hidden = colour.scheme !== 'stripes';
+  $('f-every').value = colour.every;
+  $('everyField').querySelector('output').textContent = `${colour.every} step${colour.every > 1 ? 's' : ''}`;
+
+  const s = lastBuild?.stats;
+  const n = s ? stepCount(s) : 0;
+  const idx = s ? currentSteps(s) : [];
+  $('hlField').hidden = colour.scheme !== 'highlight' || n < 2;
+  if (n >= 2) {
+    $('f-hl').max = n - 1;
+    $('f-hl').value = colour.hl;
+    $('hlField').querySelector('output').textContent = stepLabel(s, colour.hl);
   }
-  return s.colourChanges.length ? `<p>Filament-change heights (mm), one per terrace:</p>
-    <div class="chips">${s.colourChanges.map((z) => `<span>${z}</span>`).join('')}</div>` : '';
+
+  brush = Math.min(brush, colour.pal.length - 1);
+  $('palette').innerHTML = colour.pal.map((hex, i) =>
+    `<button type="button" class="pal-chip${i === brush ? ' on' : ''}" data-i="${i}" style="--c:${hex}"
+      aria-pressed="${i === brush}" aria-label="Colour ${i + 1}: ${colourName(i)}" title="${i + 1}: ${colourName(i)}"><span>${i + 1}</span></button>`).join('')
+    + (colour.pal.length < MAX_COLOURS ? '<button type="button" class="pal-add" data-add aria-label="Add a colour" title="Add a colour">+</button>' : '');
+  $('palLabel').textContent = `Colour ${brush + 1}`;
+  if (document.activeElement !== $('palInput')) $('palInput').value = colour.pal[brush];
+  $('palName').textContent = filamentName(colour.pal[brush]) ? `${filamentName(colour.pal[brush])} · ${BAMBU_BY_HEX.get(colour.pal[brush]).split(' · ')[1]}` : '';
+  $('palRemove').hidden = colour.pal.length < 2;
+
+  if (!s) return;
+  const rows = [];
+  for (let k = n - 1; k >= 0; k--) {
+    const i = idx[k], z = k === 0 ? `0–${params.base.toFixed(1)}` : `${topOf(k - 1).toFixed(1)}–${topOf(k).toFixed(1)}`;
+    rows.push(`<button type="button" class="step" data-k="${k}" style="--c:${colour.pal[i]}"
+      aria-label="${stepLabel(s, k)}, colour ${i + 1}">
+      <b>${k === 0 ? 'Base' : k}</b><i></i><span class="m">${stepContour(s, k)}</span><span class="z">${params.style === 'lines' && k ? '' : `${z} mm`}</span><span class="f">${i + 1}</span></button>`);
+  }
+  $('strip').innerHTML = rows.join('');
+  const used = new Set(idx).size, changes = colourChanges(idx, topOf).length;
+  $('stripSummary').innerHTML = `${used} colour${used > 1 ? 's' : ''} · ${changes} filament change${changes === 1 ? '' : 's'}`
+    + (Math.max(...idx) >= 4 ? '<span class="warn">More than 4 filaments needs a second AMS, or manual swaps.</span>' : '');
 }
 
-/** [start, end] heights (mm) of the highlighted contour's layers. */
-function highlightZ(s) {
-  if (params.style === 'lines' || params.hlElev === 'none') return null;
-  const k = s.levelsM.indexOf(params.hlElev);
-  if (k < 0) return null;
-  const z0 = params.base + k * params.step;
-  return [z0, z0 + Math.min(params.hlThick, params.step)];
-}
-
+const stepContour = (s, k) => (k === 0 ? (s.coast ? 'Sea' : 'Floor') : params.style === 'lines' ? 'All contours' : levelLabel(s, k - 1));
+const stepLabel = (s, k) => (k === 0 ? 'Base' : `Step ${k} · ${stepContour(s, k)}`);
 const levelLabel = (s, k) => (s.coast && k === 0 ? 'Coastline' : `${s.levelsM[k]} m`);
 
-/** Point the contour slider at the built model's levels, snapping the chosen height to one. */
-function syncLevelControl(s) {
-  const el = document.querySelector('[data-key="hlElev"]');
-  const input = el.querySelector('input');
-  input.max = s.levels; // stop 0 is "None"
-  if (params.hlElev === 'none' || !s.levels) {
-    input.value = 0;
-    el.querySelector('output').textContent = 'None';
-    return;
-  }
-  let k = s.levelsM.indexOf(params.hlElev);
-  if (k < 0) {
-    // nearest level to the previous choice, or the middle contour the first time
-    k = params.hlElev
-      ? s.levelsM.reduce((best, m, i) => (Math.abs(m - params.hlElev) < Math.abs(s.levelsM[best] - params.hlElev) ? i : best), 0)
-      : Math.floor(s.levels / 2);
-    params.hlElev = s.levelsM[k];
-    saveHash();
-  }
-  input.value = k + 1;
-  el.querySelector('output').textContent = levelLabel(s, k);
-}
-
-/**
- * Heights (mm) where each filament band after the first starts. Colour 1 is the base: the sea,
- * or the floor below the first contour. The terraces are split evenly between the other colours.
- */
-function bandChanges(levels) {
-  if (params.style === 'lines') return [params.base]; // lines in colour 2 on a colour 1 base
-  const n = Math.min(params.bands - 1, levels); // colours available for terraces
-  if (n < 1) return [];
-  const out = [params.base];
-  for (let b = 1; b < n; b++) out.push(params.base + Math.round((b * levels) / n) * params.step);
-  return out;
+const changeChip = (z, i) =>
+  `<span><i class="swatch" style="background:${colour.pal[i]}"></i>${z.toFixed(2)} → ${i + 1} ${filamentName(colour.pal[i]) ?? ''}</span>`;
+function changeList(s) {
+  const ch = colourChanges(currentSteps(s), topOf);
+  if (!ch.length) return '';
+  return `<p>Filament changes (mm). The 3MF download has them built in; for an STL, add them in the slicer:</p>
+    <div class="chips">${ch.map((c) => changeChip(c.z, c.to)).join('')}</div>`;
 }
 
 // ------------------------------------------------------------------ 3D preview
@@ -539,22 +574,17 @@ scene.add(sun);
 const group = new THREE.Group();
 scene.add(group);
 
-const HYPSO = [[0, '#5d8a55'], [0.3, '#9bb067'], [0.55, '#d6c487'], [0.8, '#b98a5e'], [1, '#efe7d8']].map(([t, c]) => [t, new THREE.Color(c)]);
-function hypso(t) {
-  for (let i = 1; i < HYPSO.length; i++)
-    if (t <= HYPSO[i][0]) {
-      const [t0, c0] = HYPSO[i - 1], [t1, c1] = HYPSO[i];
-      return c0.clone().lerp(c1, (t - t0) / (t1 - t0));
-    }
-  return HYPSO.at(-1)[1].clone();
-}
-
-// Single colour and filament bands colour by height in the shader, like a filament change:
-// every layer above a change height, walls and base included, takes the new colour.
+// Each step's colour comes from a one-row texture, looked up by height in the shader, like a
+// filament change: everything printed within a step's layers, walls and lines included, takes
+// its colour. Anything above the top step keeps the top step's colour.
+const STEP_TEX = 1024;
+const stepTex = new THREE.DataTexture(new Float32Array(STEP_TEX * 4), STEP_TEX, 1, THREE.RGBAFormat, THREE.FloatType);
+stepTex.magFilter = stepTex.minFilter = THREE.NearestFilter;
 const colourUniforms = {
-  uMode: { value: 0 },
-  uZ: { value: new THREE.Vector3(1e9, 1e9, 1e9) },
-  uC: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()] },
+  uSteps: { value: stepTex },
+  uBase: { value: 1.6 },
+  uStep: { value: 0.8 },
+  uN: { value: 1 },
 };
 function zColourMaterial() {
   const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.85, metalness: 0 });
@@ -562,47 +592,35 @@ function zColourMaterial() {
     Object.assign(shader.uniforms, colourUniforms);
     shader.vertexShader = 'varying float vZ;\n' + shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\n  vZ = (modelMatrix * vec4(transformed, 1.0)).z;');
-    shader.fragmentShader = 'varying float vZ;\nuniform int uMode;\nuniform vec3 uZ;\nuniform vec3 uC[4];\n' +
+    shader.fragmentShader = 'varying float vZ;\nuniform sampler2D uSteps;\nuniform float uBase, uStep, uN;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-  if (uMode == 1) {
-    // a top face sitting exactly on a change height belongs to the layer below it
-    vec3 c = uC[0];
-    if (vZ > uZ.x + 0.001) c = uC[1];
-    if (vZ > uZ.y + 0.001) c = uC[2];
-    if (vZ > uZ.z + 0.001) c = uC[3];
-    diffuseColor.rgb = c;
-  }`);
+  // a top face sitting exactly on a step's top belongs to that step
+  float k = vZ <= uBase + 0.001 ? 0.0 : ceil((vZ - uBase) / uStep - 0.001);
+  k = clamp(k, 0.0, uN - 1.0);
+  diffuseColor.rgb = texture2D(uSteps, vec2((k + 0.5) / ${STEP_TEX}.0, 0.5)).rgb;`);
   };
   return mat;
 }
 function applyColours() {
-  const u = colourUniforms;
-  if (params.colour === 'tint') { u.uMode.value = 0; return; }
-  u.uMode.value = 1;
-  const { zs, cols } = lastBuild ? colourPlan(lastBuild.stats) : { zs: [], cols: [params.mono] };
-  u.uZ.value.set(zs[0] ?? 1e9, zs[1] ?? 1e9, zs[2] ?? 1e9);
-  u.uC.value.forEach((c, i) => c.set(cols[i] ?? cols.at(-1)));
+  const u = colourUniforms, data = stepTex.image.data, c = new THREE.Color();
+  const idx = lastBuild ? currentSteps(lastBuild.stats) : [0];
+  const n = Math.min(STEP_TEX, idx.length);
+  for (let k = 0; k < n; k++) { c.set(colour.pal[idx[k]]); data.set([c.r, c.g, c.b, 1], k * 4); }
+  stepTex.needsUpdate = true;
+  u.uBase.value = params.base;
+  u.uStep.value = params.style === 'lines' ? 1e6 : params.step;
+  u.uN.value = n;
 }
 
 let framedFor = '';
 function showParts(parts) {
   for (const m of group.children) { m.geometry.dispose(); m.material.dispose(); }
   group.clear();
-  const levels = lastBuild?.stats.levels || 1;
   for (const part of parts) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
     g.setIndex(new THREE.BufferAttribute(part.indices, 1));
     const mat = zColourMaterial();
-    if (part.kind === 'terrain') {
-      const P = part.positions, col = new Float32Array(P.length);
-      for (let i = 0; i < P.length; i += 3) {
-        const band = Math.round((P[i + 2] - params.base) / params.step);
-        hypso(Math.min(1, band / levels)).toArray(col, i);
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      mat.vertexColors = true;
-    } else mat.color.set(part.kind === 'lines' ? '#4a3426' : '#d9d3c7');
     group.add(new THREE.Mesh(g, mat));
   }
   applyColours();
@@ -652,24 +670,22 @@ document.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('cl
 
 /**
  * For a two-or-more colour plan: the heights to cut the model at, and the filament each band
- * between them prints in (1-based, numbered by first appearance from the bottom up).
+ * between them prints in: its colour's number in the palette, so filament 2 here is filament 2 in the slicer.
  */
 function filamentBands(s) {
-  if (params.colour !== 'bands' && params.colour !== 'highlight') return null;
-  const plan = colourPlan(s), changes = planChanges(plan);
-  if (!changes.length) return null;
-  const hexes = [plan.cols[0], ...changes.map((c) => c.hex)];
-  const order = [...new Set(hexes)];
-  const zs = [0, ...changes.map((c) => c.z)];
+  const idx = currentSteps(s), ch = colourChanges(idx, topOf);
+  if (!ch.length) return null;
+  const runs = [idx[0], ...ch.map((c) => c.to)];
+  const zs = [0, ...ch.map((c) => c.z)];
   const fmt = (z) => +z.toFixed(2);
   return {
-    cuts: changes.map((c) => c.z),
-    bands: hexes.map((hex, i) => {
-      const filament = order.indexOf(hex) + 1;
-      const span = i < changes.length ? `${fmt(zs[i])}–${fmt(zs[i + 1])} mm` : `from ${fmt(zs[i])} mm`;
-      return { filament, hex, name: `Filament ${filament} · ${filamentName(hex) ?? hex} · ${span}` };
-    }),
-    filaments: order,
+    cuts: ch.map((c) => c.z),
+    bands: runs.map((i, r) => ({
+      filament: i + 1,
+      hex: colour.pal[i],
+      name: `Filament ${i + 1} · ${colourName(i)} · ${r < ch.length ? `${fmt(zs[r])}–${fmt(zs[r + 1])} mm` : `from ${fmt(zs[r])} mm`}`,
+    })),
+    filaments: colour.pal,
   };
 }
 

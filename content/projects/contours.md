@@ -19,6 +19,10 @@ links:
   - label: Make one
     url: /projects/contours/
 updates:
+  - date: 2026-11-28
+    type: update
+    title: Colour every step
+    body: Colouring is now step by step. Pick your filaments, then paint each step, or start from a scheme such as Terrain, Sea and land or Stripes.
   - date: 2026-11-27
     type: update
     title: Colours come with the 3MF
@@ -44,7 +48,7 @@ So we moved the whole thing into the browser. You pick the area on a map, the mo
 -   **Style:** stacked terraces, raised contour lines on a flat base, or lines on top of terraces.
 -   **Make it a catch-all bowl** adds walls around the map, with a slight outward flare.
 
--   **Colour** changes how the preview looks: a height tint, one colour of your choice, or filament bands. For bands, pick two to four colours. Colour 1 is the sea or the bowl floor, the terraces are split evenly between the rest, and the preview shows exactly what a filament change prints, walls included. Near the sea, the coastline becomes the first contour, so the land stands one step proud of the water. For a two-colour print, **One contour** picks out a single contour in a second colour: swap filament at the start of that step and swap back at the end, either for the whole terrace or just a stripe along its edge. It can also colour the sea or floor, for a blue sea with everything else in one colour, plus a highlighted contour if you like. Every colour can be picked from Bambu Lab's official filament range, from PLA Basic to Silk and Matte, and the filament-change list names the filament for each change.
+-   **Colour** works step by step. Step 0 is the base (the sea, or the floor below the first contour) and each terrace above it is the next step. Pick up to eight colours, numbered like the filament slots in Bambu Studio, then tap or drag down the list of steps to paint each one. Schemes fill the steps in for you: **Terrain** spreads earthy colours from the base to the peaks, **Sea and land** gives a blue sea under one colour, and **Bands**, **Stripes** and **Highlight** (one step in an accent colour) work from your colours. Change any step and the scheme becomes Custom. Near the sea, the coastline becomes the first contour, so the land stands one step proud of the water. Every colour can be picked from Bambu Lab's official filament range, from PLA Basic to Silk and Matte, and the preview shows exactly what each filament change prints, walls included.
 
 The panel shows the elevation range, the relief in millimetres and how exaggerated the vertical scale is. It also lists the heights for each filament change. You don't need to add those changes by hand: in a multi-colour plan, the 3MF splits the model at each change and puts every band on its own filament. Open it in Bambu Studio, set filament 1, 2 and so on to the colours listed, and slice.
 
@@ -58,7 +62,7 @@ The panel shows the elevation range, the relief in millimetres and how exaggerat
 -   **Elevation:** [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), which store heights as RGB values in PNG tiles and allow browsers to fetch them directly. The tiles are decoded byte for byte (not through a canvas, which can shift colours) and sampled in Web Mercator, so the grid lines up exactly with the frame on the map. The tile zoom is picked to suit the area and the detail setting.
 -   **Contours:** marching squares over the height grid. The crossings are stitched into closed rings, with outer edges anticlockwise and holes clockwise, and the grid is padded so anything touching the edge closes along it.
 -   **Solids:** [Manifold](https://github.com/elalish/manifold), compiled to WebAssembly. Each contour becomes a 2D cross-section, smoothed with an open-then-close offset that rounds off the stair-steps of the grid and drops slivers too thin to print. It's then clipped to the outline and extruded onto the layer below. Manifold guarantees a watertight solid, which is what slicers want.
--   **Preview:** three.js. The single-colour and filament-band modes colour each pixel by its height in a small shader patch, so changing colours never rebuilds the model.
+-   **Preview:** three.js. Each step's colour sits in a one-row texture that a small shader patch looks up by height, so changing colours never rebuilds the model. A colouring is stored in the link as one digit per step, so `steps=122232222` means a colour-1 base, colour 2 above it and step 4 in colour 3.
 -   **Exports:** 3MF is written by hand and zipped with fflate. It keeps the mesh's exact topology, which STL can't. For a multi-colour plan, Manifold splits the solid at each filament change, and each band becomes a part of one object. A `model_settings.config` file, the format Bambu Studio uses for its own projects, gives each part its filament. Bambu Studio and Orca Slicer read it even from a 3MF made elsewhere, without needing a full project and its printer settings. The OpenSCAD export fills a customizer template with your settings and the height grid.
 -   **Filament colours:** Bambu Lab's palette of 342 colours across 48 materials, generated from the colour list that ships with Bambu Studio.
 -   **Map:** Leaflet with OpenTopoMap tiles, and Nominatim for place search.
