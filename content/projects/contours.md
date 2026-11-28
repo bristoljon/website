@@ -42,7 +42,7 @@ So we moved the whole thing into the browser. You pick the area on a map, the mo
 
 [Open Contour Maker](/projects/contours/), then pan and zoom the map until the area you want sits inside the frame. You can also search for a place by name. The frame matches the outline of your model, and the label above it shows the area and the scale.
 
--   **Shape:** rounded square, square, circle or hexagon, at any width and depth up to 256 mm.
+-   **Shape:** square, circle or hexagon. Squares and circles take any width and depth up to 256 mm, so they can be rectangles and ovals, and the corner radius runs from sharp to fully rounded. Hexagons stay regular.
 -   **Contour interval** sets the density: how many metres of height there are between contours.
 -   **Step height** sets the depth: how many millimetres each contour adds. Keep it to a multiple of your layer height.
 -   **Style:** stacked terraces, raised contour lines on a flat base, or lines on top of terraces.

@@ -11,10 +11,10 @@ import { SCHEMES, MAX_COLOURS, applyScheme, stepIndices, colourChanges, readColo
 // ------------------------------------------------------------------ parameters
 const SCHEMA = [
   { group: 'Shape', items: [
-    { key: 'shape', type: 'seg', def: 'rounded', options: [['rounded', 'Rounded'], ['rect', 'Square'], ['circle', 'Circle'], ['hex', 'Hexagon']] },
+    { key: 'shape', type: 'seg', def: 'rounded', options: [['rounded', 'Square'], ['circle', 'Circle'], ['hex', 'Hexagon']] },
     { key: 'width', label: 'Width', unit: 'mm', min: 40, max: 256, step: 1, def: 140 },
-    { key: 'depth', label: 'Depth', unit: 'mm', min: 40, max: 256, step: 1, def: 140, show: (p) => p.shape === 'rounded' || p.shape === 'rect' },
-    { key: 'corner', label: 'Corner radius', unit: 'mm', min: 0, max: 60, step: 1, def: 16, show: (p) => p.shape === 'rounded' || p.shape === 'hex' },
+    { key: 'depth', label: 'Depth', unit: 'mm', min: 40, max: 256, step: 1, def: 140, show: (p) => p.shape !== 'hex' },
+    { key: 'corner', label: 'Corner radius', unit: 'mm', min: 0, max: 60, step: 1, def: 16, show: (p) => p.shape !== 'circle', hint: 'Set to 0 for sharp corners' },
     { key: 'base', label: 'Base thickness', unit: 'mm', min: 0.6, max: 6, step: 0.2, def: 1.6 },
   ] },
   { group: 'Contours', items: [
@@ -51,15 +51,16 @@ for (const f of FIELDS) {
     : f.type === 'seg' ? v : +v;
 }
 const colour = readColour(hash);
+// Square used to be two shapes: "rect" was a square with sharp corners
+if (params.shape === 'rect') { params.shape = 'rounded'; params.corner = 0; }
 fitShape();
 
 /**
- * Circles and hexagons stay regular: a circle's depth is its diameter, and a hexagon's is set by
- * its width (corner to corner). Only squares and rectangles use the Depth slider.
+ * Hexagons stay regular: the width (corner to corner) sets the depth. Squares and circles take
+ * both sliders, so they can be rectangles and ovals.
  */
 function fitShape() {
-  if (params.shape === 'circle') params.depth = params.width;
-  else if (params.shape === 'hex') params.depth = Math.round(params.width * Math.sqrt(3) / 2 * 10) / 10;
+  if (params.shape === 'hex') params.depth = Math.round(params.width * Math.sqrt(3) / 2 * 10) / 10;
 }
 const view = {
   lat: +(hash.get('lat') ?? DEFAULT_VIEW.lat),
@@ -179,9 +180,12 @@ function applyVisibility() {
   for (const f of FIELDS)
     document.querySelector(`[data-key="${f.key}"]`).hidden = f.show ? !f.show(params) : false;
   document.querySelector('[data-key="width"] .name').textContent =
-    params.shape === 'circle' ? 'Diameter' : params.shape === 'hex' ? 'Width (corner to corner)' : 'Width';
+    params.shape === 'hex' ? 'Width (corner to corner)' : 'Width';
 }
+let depthBeforeHex = null; // a hexagon sets its own depth; leaving it gives yours back
 function update(key, value) {
+  if (key === 'shape' && value === 'hex' && params.shape !== 'hex') depthBeforeHex = params.depth;
+  if (key === 'shape' && value !== 'hex' && params.shape === 'hex' && depthBeforeHex !== null) params.depth = depthBeforeHex;
   params[key] = value;
   if (key === 'shape' || key === 'width') {
     fitShape();
@@ -246,7 +250,7 @@ function layoutFrame() {
   } else if (params.shape === 'hex') {
     shape = `M${x},${y + fh / 2}L${x + fw / 4},${y}L${x + 3 * fw / 4},${y}L${x + fw},${y + fh / 2}L${x + 3 * fw / 4},${y + fh}L${x + fw / 4},${y + fh}Z`;
   } else {
-    const rr = params.shape === 'rect' ? 0 : Math.min(r, fw / 2, fh / 2);
+    const rr = Math.min(r, fw / 2, fh / 2);
     shape = `M${x + rr},${y}H${x + fw - rr}A${rr},${rr} 0 0 1 ${x + fw},${y + rr}V${y + fh - rr}A${rr},${rr} 0 0 1 ${x + fw - rr},${y + fh}H${x + rr}A${rr},${rr} 0 0 1 ${x},${y + fh - rr}V${y + rr}A${rr},${rr} 0 0 1 ${x + rr},${y}Z`;
   }
   const svg = $('frame');

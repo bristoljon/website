@@ -83,8 +83,6 @@ export function footprintShape(CrossSection, p, w, d, r) {
       const hex = CrossSection.circle(0.5, 6).scale([w, d / (Math.sqrt(3) / 2)]);
       return r > 0 ? hex.offset(-r, 'Round', 2, 64).offset(r, 'Round', 2, 64) : hex;
     }
-    case 'rect':
-      return CrossSection.square([w, d], true);
     default:
       return r > 0
         ? CrossSection.square([w - 2 * r, d - 2 * r], true).offset(r, 'Round', 2, 96)

@@ -85,12 +85,12 @@ ${parts.map((p, i) => `    <part id="${i + 1}" subtype="normal_part">
 /** OpenSCAD file with the terrain baked in and the customizer defaults set to the current params. */
 export function toSCAD(p, dem, area, name) {
   const set = (src, key, val) => src.replace(new RegExp(`^(${key}\\s*=\\s*)[^;]+;`, 'm'), `$1${val};`);
-  const shape = { rounded: 'rounded_square', rect: 'rounded_square', circle: 'circle', hex: 'hexagon' }[p.shape];
+  const shape = { rounded: 'rounded_square', circle: 'circle', hex: 'hexagon' }[p.shape];
   const style = { terraces: 'terraces', lines: 'lines', both: 'terraces_and_lines' }[p.style];
   let s = scadTemplate;
   for (const [k, v] of Object.entries({
     shape: `"${shape}"`, width: p.width, depth: p.depth, height: p.height,
-    corner_radius: p.shape === 'rect' ? 0 : p.corner, wall: p.wall, floor_thickness: p.base,
+    corner_radius: p.corner, wall: p.wall, floor_thickness: p.base,
     flare: p.flare, style: `"${style}"`, contour_interval: p.interval, terrace_step: p.step,
     line_width: p.lineWidth, line_height: p.lineHeight, smoothing: p.smoothing,
   })) s = set(s, k, v);
