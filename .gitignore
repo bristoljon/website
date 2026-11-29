@@ -1,7 +1,6 @@
 node_modules/
 .cache/
 public/
-!apps/contours/public/
 .netlify/
 .env
 .env.*
@@ -12,8 +11,3 @@ public/
 # commenters' email addresses — import from it locally, never commit it.
 *.sql
 
-# Contour Maker: build output (synced into static/projects/contours) and CLI scratch
-apps/contours/dist/
-apps/contours/cli/out/
-apps/contours/cli/.tile_cache/
-apps/contours/src/terrain_data.scad

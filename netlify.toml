@@ -22,10 +22,31 @@
   to = "/projects/dozenal/"
   status = 301
 
+# Contour Maker is its own Netlify project (github.com/bristoljon/contours). The old copy's
+# service worker path still serves a file that unregisters it; everything else redirects.
+# Forced, for the same reason as Sudoku below. Browsers keep the #settings on a redirect.
 [[redirects]]
   from = "/contours"
-  to = "/projects/contours/"
+  to = "https://contours.bristoljon.uk/"
   status = 301
+  force = true
+
+[[redirects]]
+  from = "/projects/contours/sw.js"
+  to = "/projects/contours/sw.js"
+  status = 200
+
+[[redirects]]
+  from = "/projects/contours"
+  to = "https://contours.bristoljon.uk/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/projects/contours/*"
+  to = "https://contours.bristoljon.uk/"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/onetimepad"

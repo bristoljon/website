@@ -1,7 +1,0 @@
-node_modules/
-dist/
-.netlify/
-.DS_Store
-cli/out/
-cli/.tile_cache/
-src/terrain_data.scad
