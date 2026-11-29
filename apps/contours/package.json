@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "bowl": "node cli/make_bowl.mjs"
+    "bowl": "node cli/make_bowl.mjs",
+    "deploy": "npm run build && netlify deploy --prod --no-build --dir dist --functions netlify/functions --skip-functions-cache --site e456d05f-52af-4206-9faa-be866c3672a6"
   },
   "dependencies": {
     "fflate": "0.8.3",

@@ -1,0 +1,14 @@
+# Installable app: the manifest with its proper type, and never a stale service worker
+# (it precaches each build's hashed files itself).
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+
+/sw.js
+  Cache-Control: no-cache
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

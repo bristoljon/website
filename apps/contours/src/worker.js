@@ -12,6 +12,8 @@ let latest = 0;
 let demCache = { key: '', data: null };
 let live = [];      // every wasm object from the last build (freed on the next build)
 let lastParts = null;
+let lastSolid = null; // union of lastParts: measured for the cost estimate, reused by export
+let lastMeasure = null; // footprint area and bowl wall volume, for the cost estimate
 
 self.onmessage = async ({ data: msg }) => {
   try {
@@ -32,9 +34,15 @@ self.onmessage = async ({ data: msg }) => {
       result.stats.buildMs = Math.round(performance.now() - t0);
       self.postMessage({ id: msg.id, type: 'built', ...result },
         result.parts.flatMap((p) => [p.positions.buffer, p.indices.buffer]));
+      // the printed solid, for the cost estimate (material and height)
+      lastSolid = wasm.Manifold.union(lastParts.filter(Boolean));
+      live.push(lastSolid);
+      const box = lastSolid.boundingBox();
+      self.postMessage({ id: msg.id, type: 'metrics', volume: lastSolid.volume(), area: lastSolid.surfaceArea(),
+        height: box.max[2] - box.min[2], ...lastMeasure });
     } else if (msg.type === 'export') {
       const wasm = await ready;
-      const solid = wasm.Manifold.union(lastParts.filter(Boolean));
+      const solid = lastSolid;
       // Cut at each filament change (ascending z) so every colour band is its own part.
       const bands = [];
       let rest = solid;
@@ -47,7 +55,6 @@ self.onmessage = async ({ data: msg }) => {
       });
       if (!rest.isEmpty()) bands.push({ band: (msg.cuts || []).length, mesh: toMesh(rest) });
       if (rest !== solid) rest.delete();
-      solid.delete();
       self.postMessage({ id: msg.id, type: 'exported', bands },
         bands.flatMap((b) => [b.mesh.positions.buffer, b.mesh.indices.buffer]));
     }
@@ -94,6 +101,7 @@ function build(wasm, terrain, area, p) {
   const { CrossSection, Manifold } = wasm;
   for (const o of live) o.delete();
   live = [];
+  lastSolid = null;
   const keep = (o) => (live.push(o), o);
 
   const bowl = p.bowl;
@@ -139,9 +147,11 @@ function build(wasm, terrain, area, p) {
   });
 
   let shell = keep(outer.extrude(p.base));
+  lastMeasure = { footprint: outer.area(), wallVolume: 0 };
   if (bowl) {
     const walls = keep(keep(outer.subtract(inner)).extrude(p.height, 0, 0, [p.flare, p.flare]));
     shell = keep(Manifold.union(shell, walls));
+    lastMeasure.wallVolume = walls.volume();
   }
   let terrainSolid = terraces.length ? keep(Manifold.compose(terraces)) : null;
   if (terrainSolid && bowl) {

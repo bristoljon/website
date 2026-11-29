@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { download, toSTL, to3MF, toSCAD } from './export.js';
 import { initPrompts } from './prompts.js';
+import { PRICING, estimate, money, duration } from './pricing.js';
 import { BAMBU } from './bambu-colours.js';
 import { SCHEMES, MAX_COLOURS, applyScheme, stepIndices, colourChanges, readColour, writeColour, resolveLegacy } from './colouring.js';
 
@@ -68,6 +69,22 @@ const view = {
   zoom: +(hash.get('z') ?? DEFAULT_VIEW.zoom),
 };
 const $ = (id) => document.getElementById(id);
+
+// Maker mode: the 3MF and STL downloads and the cost breakdown are for the maker, not the public.
+// ?files=1 turns it on and this device remembers it; ?files=0 turns it off again.
+const maker = (() => {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.has('files')) {
+      if (q.get('files') === '0') localStorage.removeItem('contours.maker');
+      else localStorage.setItem('contours.maker', '1');
+    }
+    return localStorage.getItem('contours.maker') === '1';
+  } catch {
+    return q.has('files') && q.get('files') !== '0';
+  }
+})();
+for (const b of document.querySelectorAll('[data-export="3mf"], [data-export="stl"]')) b.hidden = !maker;
 if (hash.has('name')) $('name').value = hash.get('name');
 
 function saveHash() {
@@ -300,7 +317,7 @@ $('name').addEventListener('change', saveHash);
 
 // ------------------------------------------------------------------ worker
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-let buildId = 0, buildTimer = 0, lastBuild = null, pendingExport = null;
+let buildId = 0, buildTimer = 0, lastBuild = null, lastMetrics = null, pendingExport = null;
 
 function scheduleBuild() {
   clearTimeout(buildTimer);
@@ -341,6 +358,7 @@ function requestBuild() {
 
 worker.onmessage = ({ data }) => {
   if (data.type === 'exported') return finishExport(data.bands);
+  if (data.type === 'metrics') { if (data.id === buildId) { lastMetrics = data; showCost(); } return; }
   if (data.id !== buildId) return;
   if (data.type === 'status') setStatus(data.text);
   else if (data.type === 'error') { setStatus(data.text, true); if (pendingExport) pendingExport = null; }
@@ -501,6 +519,7 @@ function colourChanged() {
   refreshColourUI();
   applyColours();
   if (lastBuild) showStats(lastBuild.stats);
+  showCost();
   saveHash();
 }
 
@@ -716,7 +735,7 @@ function finishExport(bands) {
 $('share').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
   saveHash();
-  const url = location.href;
+  const url = location.origin + location.pathname + location.hash; // never the ?files flag
   const title = `${$('name').value.trim() || 'Contour map'} · Contour Maker`;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ title, url }); return; } catch (err) { if (err.name === 'AbortError') return; }
@@ -738,4 +757,35 @@ initPrompts();
 // Installable app: the service worker only exists in the built site.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+
+// ------------------------------------------------------------------ cost (maker mode)
+const storedMarkup = () => { try { const v = localStorage.getItem('contours.markup'); return v === null ? PRICING.markup : +v; } catch { return PRICING.markup; } };
+let markup = storedMarkup();
+function showCost() {
+  const el = $('cost');
+  if (!maker || !lastMetrics || !lastBuild) { el.hidden = true; return; }
+  const changes = colourChanges(currentSteps(lastBuild.stats), topOf).length;
+  const e = estimate(lastMetrics, { changes, markup });
+  el.hidden = false;
+  el.innerHTML = `<h2>Cost to print</h2>
+    <dl>
+      <dt>Filament</dt><dd>${Math.round(e.modelGrams)} g${e.purgeGrams ? ` + ${Math.round(e.purgeGrams)} g purge` : ''} · ${money(e.filament)}</dd>
+      <dt>Print time</dt><dd>${duration(e.seconds)}${changes ? ` (${changes} filament change${changes > 1 ? 's' : ''})` : ''} · ${money(e.machine)}</dd>
+      <dt>Handling</dt><dd>${money(e.handling)}</dd>
+      <dt>Cost</dt><dd>${money(e.cost)}</dd>
+    </dl>
+    <div class="field">
+      <label class="name" for="f-markup">Markup</label><output>${markup}%</output>
+      <input type="range" id="f-markup" min="0" max="300" step="5" value="${markup}">
+    </div>
+    <div class="price"><span>Price</span><b>${money(e.price)}</b></div>
+    <p class="hint">Estimated for a P1S at 0.20 mm layers and 20% infill, within about 10% of Bambu Studio. Rates are in src/pricing.js.</p>`;
+  el.querySelector('#f-markup').addEventListener('input', (ev) => {
+    markup = +ev.target.value;
+    try { localStorage.setItem('contours.markup', String(markup)); } catch { /* private mode */ }
+    const f = estimate(lastMetrics, { changes, markup });
+    el.querySelector('.field output').textContent = `${markup}%`;
+    el.querySelector('.price b').textContent = money(f.price);
+  });
 }

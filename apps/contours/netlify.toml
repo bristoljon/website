@@ -1,0 +1,9 @@
+# Contour Maker is its own Netlify project, contour-maker (contours.bristoljon.uk).
+# Deploy with `npm run deploy`: it names the project explicitly, because the repo root is linked
+# to the website's project. Headers are in public/_headers so they ship with every build.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[functions]
+  directory = "netlify/functions"
