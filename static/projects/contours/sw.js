@@ -1,4 +1,4 @@
-// Contour Maker moved to https://contours.bristoljon.uk/. Browsers that installed the old copy
+// Contour Maker moved to https://contours.crowcraft.co.uk/. Browsers that installed the old copy
 // here fetch this file on their next visit: it clears the old cache and unregisters itself, and
 // the page redirect (netlify.toml) takes them to the new home.
 self.addEventListener('install', () => self.skipWaiting());

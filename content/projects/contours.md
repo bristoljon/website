@@ -17,12 +17,12 @@ images:
     caption: The Five Valleys around Stroud at 15 m contours, framed on the map and previewed as a printable tile
 links:
   - label: Make one
-    url: https://contours.bristoljon.uk/
+    url: https://contours.crowcraft.co.uk/
 updates:
   - date: 2026-11-29
     type: update
     title: A home of its own
-    body: Contour Maker now lives at [contours.bristoljon.uk](https://contours.bristoljon.uk/), and old links take you there. The colours are now Bambu Lab's PLA Basic and PLA Matte ranges.
+    body: Contour Maker now lives at [contours.crowcraft.co.uk](https://contours.crowcraft.co.uk/), and old links take you there. The colours are now Bambu Lab's PLA Basic and PLA Matte ranges.
   - date: 2026-11-28
     type: update
     title: Colour every step
@@ -34,7 +34,7 @@ updates:
   - date: 2026-11-26
     type: new
     title: Contour Maker arrives
-    body: Started as "how would I print a catch-all bowl with the Stroud Five Valleys in the bottom?" and ended up as a web app that does it for anywhere. [Make one](https://contours.bristoljon.uk/).
+    body: Started as "how would I print a catch-all bowl with the Stroud Five Valleys in the bottom?" and ended up as a web app that does it for anywhere. [Make one](https://contours.crowcraft.co.uk/).
 draft: false
 ---
 
@@ -44,7 +44,7 @@ So we moved the whole thing into the browser. You pick the area on a map, and th
 
 ## How to use it
 
-[Open Contour Maker](https://contours.bristoljon.uk/), then pan and zoom the map until the area you want sits inside the frame. You can also search for a place by name. The frame matches the outline of your model, and the label above it shows the area and the scale.
+[Open Contour Maker](https://contours.crowcraft.co.uk/), then pan and zoom the map until the area you want sits inside the frame. You can also search for a place by name. The frame matches the outline of your model, and the label above it shows the area and the scale.
 
 -   **Shape:** square, circle or hexagon. Squares and circles take any width and depth up to 256 mm, so they can be rectangles and ovals, and the corner radius runs from sharp to fully rounded. Hexagons stay regular.
 -   **Contour interval** sets the density: how many metres of height there are between contours.
