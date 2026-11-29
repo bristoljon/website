@@ -52,11 +52,11 @@ So we moved the whole thing into the browser. You pick the area on a map, and th
 -   **Style:** stacked terraces, raised contour lines on a flat base, or lines on top of terraces.
 -   **Make it a catch-all bowl** adds walls around the map, with a slight outward flare.
 
--   **Colour** works step by step. Step 0 is the base (the sea, or the floor below the first contour) and each terrace above it is the next step. Pick up to eight colours, numbered like the filament slots in Bambu Studio, then tap or drag down the list of steps to paint each one. Schemes fill the steps in for you: **Terrain** spreads earthy colours from the base to the peaks, **Sea and land** gives a blue sea under one colour, and **Bands**, **Stripes** and **Highlight** (one step in an accent colour) work from your colours. Change any step and the scheme becomes Custom. Near the sea, the coastline becomes the first contour, so the land stands one step proud of the water. Every colour can be picked from Bambu Lab's PLA Basic and PLA Matte ranges, and the preview shows exactly what each filament change prints, walls included.
+-   **Colour** works step by step. Step 0 is the base (the sea, or the floor below the first contour) and each terrace above it is the next step. Pick up to eight colours, numbered like the filament slots in Bambu Studio, then tap or drag down the list of steps to paint each one. Schemes fill the steps in for you: **Terrain** spreads earthy colours from the base to the peaks, **Sea and land** gives a blue sea under one colour, and **Bands**, **Stripes** and **Highlight** (one step in an accent colour) work from your colours. Change any step and the scheme becomes Custom. Near the sea, the coastline becomes the first contour, so the land stands one step proud of the water. Every colour is a Bambu Lab filament from the PLA Basic and PLA Matte ranges, and the preview shows exactly what each filament change prints, walls included.
 
 The panel shows the elevation range, the relief in millimetres and how exaggerated the vertical scale is, and lists the height of each filament change.
 
-**Share link** sends the exact model: the area, shape, contours and colours all travel in the link, and it frames the same area on any screen. **OpenSCAD** downloads the model with the terrain baked in. Its customizer settings also work in MakerWorld's Parametric Model Maker.
+**Share link** sends the exact model: the area, shape, contours and colours all travel in the link, and it frames the same area on any screen.
 
 <div class="tech">
 
